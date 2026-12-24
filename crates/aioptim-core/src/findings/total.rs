@@ -105,13 +105,13 @@ pub(super) fn total<'a>(
     let (mut weighted, mut usd, mut ms) = (0.0, None, 0);
     for row in rows {
         let model = main_model(row);
-        let w = setting.prices.weights(model);
+        let w = setting.core.prices.weights(model);
         let again = read_again.get(&row.id).copied().unwrap_or(0.0);
         let sum = together(row, &w, |hit| hits.contains(&(row.id, hit)), again);
         ms += sum.ms;
         let spent = row.usage.iter();
         let spent: f64 = spent
-            .map(|(model, _, usage)| setting.prices.weights(model).weigh(usage))
+            .map(|(model, _, usage)| setting.core.prices.weights(model).weigh(usage))
             .sum();
         let mut saved = sum.weighted;
         if let Some(loaded) = loaded.get(&row.id) {
@@ -131,10 +131,7 @@ pub(super) fn total<'a>(
             saved += (spent - saved) * cheaper;
         }
         weighted += saved;
-        add(
-            &mut usd,
-            dollars(row, model, saved, setting.config, setting.prices),
-        );
+        add(&mut usd, dollars(setting.core, row, model, saved));
     }
     let left = (weighted - cost - link).max(0.0);
     let share = |part: f64, all: f64| (all > 0.0).then(|| (part / all).min(1.0));

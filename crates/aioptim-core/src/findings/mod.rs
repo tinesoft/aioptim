@@ -7,16 +7,15 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::apply::{self, Backups};
-use crate::config::Config;
-use crate::db::{finding_hash, Db, SessionRow};
+use crate::db::{finding_hash, SessionRow};
 use crate::facts::Fact;
 use crate::fix::{Change, Fix};
 use crate::model::{estimate_tokens, HarnessId};
-use crate::prices::{Prices, Weights};
+use crate::prices::Weights;
 use crate::redact::redact;
 use crate::rules::{Group, RuleId, Waste};
 use crate::setup;
-use crate::{Env, Result};
+use crate::{Aioptim, Result};
 
 mod describe;
 mod measure;
@@ -228,10 +227,7 @@ struct Totals {
 
 /// What every scope shares.
 struct Setting<'a> {
-    env: &'a Env,
-    db: &'a Db,
-    config: &'a Config,
-    prices: &'a Prices,
+    core: &'a Aioptim,
     /// See `Db::repeated_reads`.
     repeated: &'a HashMap<i64, (u64, u64)>,
     /// The last fix applied for each finding, by the finding's id.
@@ -242,8 +238,8 @@ impl<'a> Setting<'a> {
     /// The share of a session that the cheaper model of the same maker would have saved; `None`
     /// when its model isn't costly.
     fn cheaper(&self, model: &str) -> Option<f64> {
-        let (_, cheaper) = self.prices.cheaper(model)?;
-        let own = self.prices.get(model)?;
+        let (_, cheaper) = self.core.prices.cheaper(model)?;
+        let own = self.core.prices.get(model)?;
         Some(1.0 - cheaper.input / own.input)
     }
 
@@ -261,7 +257,7 @@ impl<'a> Setting<'a> {
             root: Some(Path::new(path)).filter(|p| !path.is_empty() && p.is_dir()),
             global,
             rows,
-            totals: Totals::of(rows, self.config, self.prices),
+            totals: Totals::of(self.core, rows),
         }
     }
 }
@@ -288,48 +284,31 @@ struct Said {
 }
 
 /// Every applied fix with its result, the newest first.
-pub(crate) fn applied(
-    env: &Env,
-    db: &Db,
-    config: &Config,
-    prices: &Prices,
-) -> Result<Vec<AppliedFix>> {
-    let records = Backups::new(env).records()?;
+pub(crate) fn applied(core: &Aioptim) -> Result<Vec<AppliedFix>> {
+    let records = Backups::new(&core.env).records()?;
     let Some(oldest) = measure::oldest(&records) else {
         return Ok(vec![]);
     };
     let setting = Setting {
-        env,
-        db,
-        config,
-        prices,
-        repeated: &db.repeated_reads()?,
+        core,
+        repeated: &core.db.repeated_reads()?,
         applied: HashMap::new(),
     };
-    let mut out = measure::measure(&setting, records, &db.sessions(Some(oldest))?)?;
+    let mut out = measure::measure(&setting, records, &core.db.sessions(Some(oldest))?)?;
     out.reverse();
     Ok(out)
 }
 
-pub(crate) fn report(
-    env: &Env,
-    db: &Db,
-    config: &Config,
-    prices: &Prices,
-    filter: &Filter,
-) -> Result<Report> {
-    let records = Backups::new(env).records()?;
+pub(crate) fn report(core: &Aioptim, filter: &Filter) -> Result<Report> {
+    let records = Backups::new(&core.env).records()?;
     // Applied fixes can need older sessions than the findings do.
     let oldest = filter
         .since
         .map(|since| measure::oldest(&records).map_or(since, |o| o.min(since)));
-    let all = db.sessions(oldest)?;
-    let repeated = db.repeated_reads()?;
+    let all = core.db.sessions(oldest)?;
+    let repeated = core.db.repeated_reads()?;
     let mut setting = Setting {
-        env,
-        db,
-        config,
-        prices,
+        core,
         repeated: &repeated,
         applied: HashMap::new(),
     };
@@ -344,7 +323,7 @@ pub(crate) fn report(
         .filter(|r| filter.since.is_none_or(|since| r.updated >= since))
         .collect();
     let projects = by_project(&rows, filter);
-    let mut reader = Reader::new(db);
+    let mut reader = Reader::new(&core.db);
     let scope = |path, rows, global| setting.scope(path, rows, global, filter.min_sessions);
     let shared = in_several_projects(&rows);
     let mut out = vec![];
@@ -361,7 +340,7 @@ pub(crate) fn report(
     out.sort_by(|a, b| by_saving(a, b).then_with(|| a.path.cmp(&b.path)));
     let all = out.iter().chain(&global).flat_map(|p| &p.findings);
     let open = all.filter(|f| f.is_open()).map(|f| &f.claim);
-    let totals = Totals::of(&rows, config, prices);
+    let totals = Totals::of(core, &rows);
     let saving = total::total(&setting, &rows, &totals, open);
     // Only the totals need them.
     for p in out.iter_mut().chain(&mut global) {
@@ -427,15 +406,15 @@ fn in_several_projects(rows: &[&SessionRow]) -> HashSet<i64> {
 }
 
 impl Totals {
-    fn of(rows: &[&SessionRow], config: &Config, prices: &Prices) -> Totals {
+    fn of(core: &Aioptim, rows: &[&SessionRow]) -> Totals {
         let mut out = Totals::default();
         for row in rows {
             out.active_ms += row.active_ms;
             for (model, _, usage) in &row.usage {
-                let weighted = prices.weights(model).weigh(usage);
+                let weighted = core.prices.weights(model).weigh(usage);
                 out.weighted += weighted;
                 out.has_tokens = true;
-                add(&mut out.usd, dollars(row, model, weighted, config, prices));
+                add(&mut out.usd, dollars(core, row, model, weighted));
             }
         }
         out
@@ -488,7 +467,7 @@ impl<'a> Scope<'a> {
             found.push(finding);
         }
         self.add_retro(&mut found, reader)?;
-        found.retain(|f| !self.setting.config.ignored.contains(&f.id));
+        found.retain(|f| !self.setting.core.config.ignored.contains(&f.id));
         found.retain_mut(|f| self.pays(f));
         for f in &mut found {
             f.impact = impact(&f.saving);
@@ -535,7 +514,7 @@ impl<'a> Scope<'a> {
         let mut groups: Groups = BTreeMap::new();
         for row in self.rows {
             let model = main_model(row);
-            let weights = self.setting.prices.weights(model);
+            let weights = self.setting.core.prices.weights(model);
             for hit in &row.hits {
                 let across = hit.rule.spans_projects() && shared.contains(&hit.subject);
                 if self.global != across {
@@ -571,7 +550,7 @@ impl<'a> Scope<'a> {
         let total: f64 = row
             .usage
             .iter()
-            .map(|(m, _, u)| self.setting.prices.weights(m).weigh(u))
+            .map(|(m, _, u)| self.setting.core.prices.weights(m).weigh(u))
             .sum();
         Some(total * cheaper)
     }
@@ -583,15 +562,7 @@ impl<'a> Scope<'a> {
             row,
             known: weighted.is_some(),
             weighted: weighted.unwrap_or(0.0),
-            usd: weighted.and_then(|w| {
-                dollars(
-                    row,
-                    main_model(row),
-                    w,
-                    self.setting.config,
-                    self.setting.prices,
-                )
-            }),
+            usd: weighted.and_then(|w| dollars(self.setting.core, row, main_model(row), w)),
             ms,
         }
     }
@@ -695,7 +666,10 @@ impl<'a> Scope<'a> {
             carried: tokens * (row.calls()? - 1),
             rewritten: 0,
         };
-        Some(weigh(&waste, &self.setting.prices.weights(main_model(row))))
+        Some(weigh(
+            &waste,
+            &self.setting.core.prices.weights(main_model(row)),
+        ))
     }
 
     /// One new line in the project's agent file. When that is an `AGENTS.md` that Claude Code
@@ -741,7 +715,7 @@ impl<'a> Scope<'a> {
 
     /// The sessions that hold a fact, by the session the user started.
     fn holders(&self, fact: Fact) -> Result<HashSet<(HarnessId, &'a str)>> {
-        let ids = self.setting.db.holders(fact)?;
+        let ids = self.setting.core.db.holders(fact)?;
         Ok(self
             .rows
             .iter()
@@ -815,17 +789,11 @@ fn add(sum: &mut Option<f64>, more: Option<f64>) {
 }
 
 /// Weighted tokens in dollars; `None` for a subscription or a model without a price.
-fn dollars(
-    row: &SessionRow,
-    model: &str,
-    weighted: f64,
-    config: &Config,
-    prices: &Prices,
-) -> Option<f64> {
-    if config.subscriptions.contains(&row.harness) {
+fn dollars(core: &Aioptim, row: &SessionRow, model: &str, weighted: f64) -> Option<f64> {
+    if core.config.subscriptions.contains(&row.harness) {
         return None;
     }
-    prices.get(model).map(|p| weighted * p.input / 1e6)
+    core.prices.get(model).map(|p| weighted * p.input / 1e6)
 }
 
 fn weigh(waste: &Waste, w: &Weights) -> f64 {

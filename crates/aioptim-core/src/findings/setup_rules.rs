@@ -98,7 +98,7 @@ impl<'a> Scope<'a> {
         for harness in super::harnesses(self.rows.iter().copied()) {
             let loaded = match self.root {
                 Some(root) => setup::loaded_files(root, harness),
-                None => setup::user_files(self.setting.env, harness),
+                None => setup::user_files(&self.setting.core.env, harness),
             };
             for file in loaded {
                 files.entry(file).or_default().push(harness);
@@ -125,7 +125,7 @@ impl<'a> Scope<'a> {
 
     /// `path` as it is shown.
     fn shown(&self, name: &str) -> String {
-        self.setting.env.tilde(Path::new(name))
+        self.setting.core.env.tilde(Path::new(name))
     }
 
     /// The sessions of these harnesses, each with what `tokens` in an always-loaded file cost it.
@@ -206,7 +206,7 @@ impl<'a> Scope<'a> {
                 FixKind::Config,
                 "Remove it here. Add it back in the project that needs it.",
             );
-            for server in addons::servers(self.setting.env, self.root, harness) {
+            for server in addons::servers(&self.setting.core.env, self.root, harness) {
                 let Some((idle, recorded)) = self.idle(&server, harness)? else {
                     continue;
                 };
@@ -256,7 +256,7 @@ impl<'a> Scope<'a> {
         }
         let dir = match self.root {
             Some(root) => root.join(".claude"),
-            None => addons::claude_dir(self.setting.env),
+            None => addons::claude_dir(&self.setting.core.env),
         };
         let mut names = vec![];
         let mut subagents = vec![];
@@ -639,7 +639,7 @@ impl<'a> Scope<'a> {
                 if opened.contains(&(row.harness, row.root.as_str())) {
                     continue;
                 }
-                let weights = self.setting.prices.weights(main_model(row));
+                let weights = self.setting.core.prices.weights(main_model(row));
                 for hit in &row.hits {
                     if hit.rule == RuleId::LongSearch && hashes.contains(&hit.subject) {
                         seen.push(self.seen(row, weigh(&hit.waste, &weights), hit.ms));
@@ -842,7 +842,7 @@ impl<'a> Scope<'a> {
             };
             seen.push(self.seen(
                 row,
-                weigh(&waste, &self.setting.prices.weights(main_model(row))),
+                weigh(&waste, &self.setting.core.prices.weights(main_model(row))),
                 0,
             ));
         }

@@ -91,6 +91,7 @@ pub(super) fn describe(hit: &Hit, scope: &Scope) -> (String, String, Option<&'st
         RuleId::OversizedModel => {
             let cheaper = scope
                 .setting
+                .core
                 .prices
                 .cheaper(&hit.subject)
                 .map_or("", |(name, _)| name);
@@ -313,6 +314,7 @@ pub(super) fn fix(hit: &Hit, scope: &Scope, seen: &[Seen]) -> Option<Fix> {
 fn oversized(hit: &Hit, scope: &Scope) -> Fix {
     let cheaper = scope
         .setting
+        .core
         .prices
         .cheaper(&hit.subject)
         .map_or("", |(name, _)| name);
@@ -346,7 +348,7 @@ fn oversized(hit: &Hit, scope: &Scope) -> Fix {
 }
 
 fn approval(hit: &Hit, scope: &Scope) -> Option<Fix> {
-    if addons::allowed(scope.setting.env, scope.root, &hit.subject) {
+    if addons::allowed(&scope.setting.core.env, scope.root, &hit.subject) {
         return None;
     }
     let fix = Fix::new(

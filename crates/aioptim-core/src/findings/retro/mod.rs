@@ -8,11 +8,8 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::{main_model, Filter, Finding, ProjectReport};
-use crate::config::Config;
-use crate::db::Db;
 use crate::model::HarnessId;
-use crate::prices::Prices;
-use crate::{Env, Error, Result};
+use crate::{Aioptim, Env, Error, Result};
 
 mod answer;
 mod kept;
@@ -102,30 +99,27 @@ pub struct Retro {
 }
 
 pub(crate) fn prepare_retro(
-    env: &Env,
-    db: &Db,
+    core: &Aioptim,
     project: &ProjectReport,
     filter: &Filter,
 ) -> Result<RetroRequest> {
-    request::prepare(env, db, project, filter)
+    request::prepare(&core.env, &core.db, project, filter)
 }
 
 /// Tokens of an answer: what the design promises, and enough for 10 findings with a rewrite.
 const OUTPUT: u64 = 4_000;
 
 pub(crate) fn estimate_retro(
-    db: &Db,
-    config: &Config,
-    prices: &Prices,
+    core: &Aioptim,
     request: &RetroRequest,
     harness: HarnessId,
 ) -> Result<RetroEstimate> {
-    let rows = db.sessions(None)?;
+    let rows = core.db.sessions(None)?;
     let of_harness = rows.iter().filter(|r| r.harness == harness);
     let model = of_harness.map(main_model).find(|m| !m.is_empty());
     let price = model
-        .filter(|_| !config.subscriptions.contains(&harness))
-        .and_then(|m| prices.get(m));
+        .filter(|_| !core.config.subscriptions.contains(&harness))
+        .and_then(|m| core.prices.get(m));
     Ok(RetroEstimate {
         input: request.tokens,
         output: OUTPUT,

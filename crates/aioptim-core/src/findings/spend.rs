@@ -6,11 +6,8 @@ use chrono::{Local, NaiveDate};
 use serde::Serialize;
 
 use super::{add, by_project, dollars, of_harnesses, Filter};
-use crate::config::Config;
-use crate::db::Db;
 use crate::model::HarnessId;
-use crate::prices::Prices;
-use crate::Result;
+use crate::{Aioptim, Result};
 
 /// Tokens are weighted by price. `None` means that the sessions record none.
 #[derive(Debug, Clone, Serialize)]
@@ -38,10 +35,10 @@ pub struct HarnessSpend {
     pub usd: Option<f64>,
 }
 
-pub(crate) fn spend(db: &Db, config: &Config, prices: &Prices, filter: &Filter) -> Result<Spend> {
-    let rows = db.sessions(filter.since)?;
+pub(crate) fn spend(core: &Aioptim, filter: &Filter) -> Result<Spend> {
+    let rows = core.db.sessions(filter.since)?;
     let rows = of_harnesses(&rows, filter);
-    let mut daily = db.daily()?;
+    let mut daily = core.db.daily()?;
     let first = filter.since.map(|t| t.with_timezone(&Local).date_naive());
     let mut days: BTreeMap<NaiveDate, f64> = BTreeMap::new();
     let mut projects: Vec<(String, Option<f64>)> = vec![];
@@ -59,14 +56,11 @@ pub(crate) fn spend(db: &Db, config: &Config, prices: &Prices, filter: &Filter) 
                 if first.is_some_and(|first| day < first) {
                     continue; // the session began before the window
                 }
-                let weighted = prices.weights(&model).weigh(&usage);
+                let weighted = core.prices.weights(&model).weigh(&usage);
                 *days.entry(day).or_default() += weighted;
                 add(&mut total, Some(weighted));
                 add(&mut harness.0, Some(weighted));
-                add(
-                    &mut harness.1,
-                    dollars(row, &model, weighted, config, prices),
-                );
+                add(&mut harness.1, dollars(core, row, &model, weighted));
             }
         }
         projects.push((path.to_owned(), total));

@@ -10,11 +10,10 @@ use super::{
     by_project, clip, main_model, of_harnesses, short_id, weigh, Filter, Reader, Report, MAX_TITLE,
 };
 use crate::command::{self, Look};
-use crate::db::{Db, SessionRow};
+use crate::db::SessionRow;
 use crate::model::{Event, HarnessId, Outcome, Session, ToolCall, ToolKind};
-use crate::prices::Prices;
 use crate::redact::redact;
-use crate::Result;
+use crate::{Aioptim, Result};
 
 /// What one step of a session was.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -85,14 +84,13 @@ impl Sum<'_> {
 }
 
 pub(crate) fn sessions(
-    db: &Db,
-    prices: &Prices,
+    core: &Aioptim,
     filter: &Filter,
     report: &Report,
     limit: usize,
 ) -> Result<Vec<SessionReport>> {
     let shown: HashSet<&str> = report.findings().map(|f| f.id.as_str()).collect();
-    let rows = db.sessions(filter.since)?;
+    let rows = core.db.sessions(filter.since)?;
     let rows = of_harnesses(&rows, filter);
     let mut sums: HashMap<(HarnessId, &str), Sum> = HashMap::new();
     for row in by_project(&rows, filter).into_values().flatten() {
@@ -101,9 +99,9 @@ pub(crate) fn sessions(
         sum.active_ms += row.active_ms;
         for (model, calls, usage) in &row.usage {
             sum.calls += calls;
-            *sum.tokens.get_or_insert(0.0) += prices.weights(model).weigh(usage);
+            *sum.tokens.get_or_insert(0.0) += core.prices.weights(model).weigh(usage);
         }
-        let weights = prices.weights(main_model(row));
+        let weights = core.prices.weights(main_model(row));
         let counts = |subject| shown.contains(short_id(subject).as_str());
         let all = together(row, &weights, counts, 0.0);
         sum.all_wasted.0 += all.weighted;
@@ -132,7 +130,7 @@ pub(crate) fn sessions(
     });
     sums.truncate(limit);
 
-    let mut reader = Reader::new(db);
+    let mut reader = Reader::new(&core.db);
     let own = |root: &str, sum: &Sum| -> usize {
         let at = sum.rows.iter().position(|r| r.session == root);
         at.unwrap_or(0)

@@ -52,10 +52,10 @@ pub struct SourceReport {
 }
 
 pub struct Aioptim {
-    env: Env,
-    db: Db,
-    config: Config,
-    prices: Prices,
+    pub(crate) env: Env,
+    pub(crate) db: Db,
+    pub(crate) config: Config,
+    pub(crate) prices: Prices,
 }
 
 /// Store files parsed at once: enough to keep every core busy, few enough to fit in memory.
@@ -184,12 +184,12 @@ impl Aioptim {
 
     /// What to change, by project, most valuable first.
     pub fn findings(&self, filter: &Filter) -> Result<Report> {
-        findings::report(&self.env, &self.db, &self.config, &self.prices, filter)
+        findings::report(self, filter)
     }
 
     /// Where the tokens went, by day, project and harness.
     pub fn spend(&self, filter: &Filter) -> Result<Spend> {
-        findings::spend(&self.db, &self.config, &self.prices, filter)
+        findings::spend(self, filter)
     }
 
     /// The sessions with the most avoidable work, at most `limit`. `report` says what is
@@ -200,7 +200,7 @@ impl Aioptim {
         report: &Report,
         limit: usize,
     ) -> Result<Vec<SessionReport>> {
-        findings::sessions(&self.db, &self.prices, filter, report, limit)
+        findings::sessions(self, filter, report, limit)
     }
 
     /// What the fix of a finding would write, to show before asking. Nothing is written.
@@ -247,7 +247,7 @@ impl Aioptim {
 
     /// Every fix that was applied and not undone, with its result, the newest first.
     pub fn applied(&self) -> Result<Vec<AppliedFix>> {
-        findings::applied(&self.env, &self.db, &self.config, &self.prices)
+        findings::applied(self)
     }
 
     /// What a retro of a project would send, to show before asking. `project` is one of the
@@ -257,7 +257,7 @@ impl Aioptim {
     ///
     /// [`finish_retro`]: Aioptim::finish_retro
     pub fn prepare_retro(&self, project: &ProjectReport, filter: &Filter) -> Result<RetroRequest> {
-        findings::prepare_retro(&self.env, &self.db, project, filter)
+        findings::prepare_retro(self, project, filter)
     }
 
     /// About what a retro costs with `harness`, for the model its last session used.
@@ -266,7 +266,7 @@ impl Aioptim {
         request: &RetroRequest,
         harness: HarnessId,
     ) -> Result<RetroEstimate> {
-        findings::estimate_retro(&self.db, &self.config, &self.prices, request, harness)
+        findings::estimate_retro(self, request, harness)
     }
 
     /// Checks what the model answered and keeps what holds up, in place of the project's last

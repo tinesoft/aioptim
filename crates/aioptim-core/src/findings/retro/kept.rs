@@ -123,7 +123,7 @@ impl<'a> Scope<'a> {
         if self.global || self.path.is_empty() {
             return Ok(());
         }
-        let Some(kept) = Kept::read(&path(self.setting.env, self.path))? else {
+        let Some(kept) = Kept::read(&path(&self.setting.core.env, self.path))? else {
             return Ok(());
         };
         for v in kept.verdicts {
