@@ -8,6 +8,7 @@ use std::path::Path;
 use aioptim_core::{HarnessId, RuleId};
 use common::cline::Talk;
 use common::continue_dev;
+use common::cursor::{self, Composer};
 use common::droid;
 use common::goose::{self, Recipe};
 use common::opencode::{database, open, root, Chat};
@@ -127,6 +128,17 @@ fn stores_and_projects_stay_untouched() {
         }
         chat.say().save(home);
     }
+    // Cursor: a chat of the editor, one of its CLI and one of the renamed app.
+    let cursor = cursor::database(home);
+    let mut composer = Composer::new("a", &m.project());
+    let mut chat = cursor::Chat::new("b", &m.project());
+    for _ in 0..3 {
+        composer.read(&m.project().join("l.rs"), &output(5000));
+        chat.read(&m.project().join("l.rs"), &output(5000));
+    }
+    composer.say(0, 0).save(&cursor, true);
+    chat.say().save_cli(home);
+    chat.save_app(home);
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -148,6 +160,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Fdr,
             HarnessId::Cln,
             HarnessId::Cnt,
+            HarnessId::Cur,
             HarnessId::Vib,
             HarnessId::Zed
         ]

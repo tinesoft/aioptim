@@ -127,8 +127,10 @@ fn sources_show_what_was_found() {
     let claude = out.lines().nth(1).unwrap();
     assert!(claude.starts_with("cla  Claude Code"), "{claude}");
     assert!(claude.ends_with("2  ~/.claude/projects"), "{claude}");
-    assert!(out.contains("cur  Cursor           tokens            -  not read yet"));
-    assert_eq!(m.ok(&["sources", "--json"]).lines().count(), 19);
+    let json = m.ok(&["sources", "--json"]);
+    assert_eq!(json.lines().count(), 19);
+    let unread = json.matches("\"supported\":false").count();
+    assert_eq!(out.matches("not read yet").count(), unread);
 }
 
 #[test]

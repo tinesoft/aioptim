@@ -28,6 +28,70 @@ pub(super) fn xdg_data(env: &Env) -> PathBuf {
         .unwrap_or_else(|| env.home().join(".local/share"))
 }
 
+/// The `User` folders of these editors, by the name each gives its data folder, on every OS.
+pub(super) fn editor_users(env: &Env, editors: &[&str]) -> Vec<PathBuf> {
+    let home = env.home();
+    let folder = |var: &str, default: &str| env.var(var).map_or(home.join(default), PathBuf::from);
+    let configs = [
+        folder("XDG_CONFIG_HOME", ".config"),
+        home.join("Library/Application Support"),
+        folder("APPDATA", "AppData/Roaming"),
+    ];
+    let of = |config: &PathBuf| -> Vec<PathBuf> {
+        let editors = editors.iter();
+        editors.map(|e| config.join(e).join("User")).collect()
+    };
+    configs.iter().flat_map(of).collect()
+}
+
+/// The path in a URI, as the machine that has the folder writes it: `file:///code/shop`, or
+/// `vscode-remote://wsl%2Bubuntu/code/shop`.
+pub(super) fn uri_path(uri: &str) -> Option<PathBuf> {
+    let (scheme, rest) = uri.split_once("://")?;
+    if !matches!(scheme, "file" | "vscode-remote") {
+        return None;
+    }
+    let (host, path) = rest.split_at(rest.find('/')?);
+    let mut bytes = vec![];
+    let mut left = path.as_bytes();
+    while let Some((&byte, after)) = left.split_first() {
+        let code = after.get(..2).filter(|_| byte == b'%');
+        let code = code.and_then(|c| std::str::from_utf8(c).ok());
+        match code.and_then(|c| u8::from_str_radix(c, 16).ok()) {
+            Some(decoded) => {
+                bytes.push(decoded);
+                left = &after[2..];
+            }
+            None => {
+                bytes.push(byte);
+                left = after;
+            }
+        }
+    }
+    let path = String::from_utf8(bytes).ok()?;
+    let path = match host {
+        // Windows names the distribution first: `file://wsl.localhost/Ubuntu/home/me`.
+        "wsl.localhost" | "wsl$" => &path[path[1..].find('/')? + 1..],
+        // `/c:/code` on Windows.
+        _ if path.as_bytes().get(2) == Some(&b':') => &path[1..],
+        _ => &path,
+    };
+    Some(PathBuf::from(path))
+}
+
+/// The folder a `workspace.json` of an editor's `workspaceStorage` names. A window with several
+/// folders has a file that lists them, and counts as the folder of that file.
+pub(super) fn workspace_folder(storage: &Path) -> Option<PathBuf> {
+    let text = fs::read(storage.join("workspace.json")).ok()?;
+    let about: Value = serde_json::from_slice(&text).ok()?;
+    match str_at(&about, "folder") {
+        Some(folder) => uri_path(folder),
+        None => uri_path(str_at(&about, "workspace")?)?
+            .parent()
+            .map(Path::to_owned),
+    }
+}
+
 /// The `globalStorage` folders of VS Code and the editors made from it, on every OS and on the
 /// remote side of a connection. An extension keeps its data there, in a folder with its id.
 pub(super) fn editor_storage(env: &Env) -> Vec<PathBuf> {
@@ -46,20 +110,11 @@ pub(super) fn editor_storage(env: &Env) -> Vec<PathBuf> {
         ".cursor-server",
         ".windsurf-server",
     ];
-    let home = env.home();
-    let folder = |var: &str, default: &str| env.var(var).map_or(home.join(default), PathBuf::from);
-    let configs = [
-        folder("XDG_CONFIG_HOME", ".config"),
-        home.join("Library/Application Support"),
-        folder("APPDATA", "AppData/Roaming"),
-    ];
-    let local = configs
-        .iter()
-        .flat_map(|config| EDITORS.map(|editor| config.join(editor)));
-    let remote = SERVERS.map(|server| home.join(server).join("data"));
-    local
+    let remote = SERVERS.map(|server| env.home().join(server).join("data/User"));
+    editor_users(env, &EDITORS)
+        .into_iter()
         .chain(remote)
-        .map(|data| data.join("User/globalStorage"))
+        .map(|user| user.join("globalStorage"))
         .collect()
 }
 
@@ -80,6 +135,12 @@ pub(super) fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 
 pub(super) fn u64_at(v: &Value, key: &str) -> u64 {
     v.get(key).and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// A time in milliseconds, which some editors write with a fraction.
+pub(super) fn millis_at(v: &Value, key: &str) -> Option<DateTime<Utc>> {
+    let ms = v.get(key)?.as_f64().filter(|ms| *ms > 0.0)?;
+    DateTime::from_timestamp_millis(ms as i64)
 }
 
 pub(super) fn parse_ts(text: &str) -> Option<DateTime<Utc>> {

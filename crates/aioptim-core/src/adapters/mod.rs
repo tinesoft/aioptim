@@ -16,6 +16,7 @@ mod cline;
 mod codex;
 mod common;
 mod continue_dev;
+mod cursor;
 mod events;
 mod factory_droid;
 mod goose;
@@ -173,6 +174,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &factory_droid::FactoryDroid,
     &continue_dev::Continue,
     &vibe::Vibe,
+    &cursor::Cursor,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

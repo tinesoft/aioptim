@@ -249,3 +249,59 @@ the `agent` CLI.
 - How to capture real samples: run `agent -p "…" --output-format json` in a throwaway repo, copy
   `~/.cursor/chats/<h>/<id>` and the matching transcript, run the redaction pass, and keep the result only
   if it holds no secrets.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 17. Cursor is closed source and there was no store to look at: **everything
+here is second-hand**, from tools and notes that read real stores, and **not checked on a real session**.
+
+Sources: codeburn ([`cursor.ts`](https://github.com/getagentseal/codeburn/blob/main/src/providers/cursor.ts),
+`cursor-agent.ts`, `agent-host-session.ts`), doubleagent
+([`research/cursor.md`](https://github.com/seanthegeek/doubleagent/blob/main/research/cursor.md), 3.24 to
+3.26 on three systems), txcript
+([`cursor-desktop.md`](https://github.com/skillsynchq/txcript/blob/main/docs/formats/cursor-desktop.md)),
+SpecStory
+([`CURSORIDE-FORMAT.md`](https://github.com/specstoryai/getspecstory/blob/main/specstory-cli/pkg/providers/cursoride/CURSORIDE-FORMAT.md))
+and Sessionport
+([`cursor-toolformer.md`](https://github.com/LyaQanYi/Sessionport/blob/main/research/cursor-toolformer.md)).
+
+**The "Molten" store above is found.** Since the app was renamed, new chats go to
+`~/.grok/agent-host-daemon/sessions/<id>/` (before: `~/.cursor-agents`, `~/.molten-glass`; also under
+`backends/*` and `hosts/*` inside those), with `meta.json` and `session.sqlite`. `state.vscdb` gets none
+of them. Older chats were copied there under the same id, and `ItemTable` then has
+`agentHost:legacyMigration{migratedAtMs}`: aioptim reads what came before that from `state.vscdb`.
+
+Editor (`state.vscdb`):
+
+- **Tokens.** `tokenCount{inputTokens, outputTokens}` on a bubble. Versions of 2026 mostly write zeros; one
+  note shows real numbers on 3.17. Whether the input has the cached tokens in it isn't known. The
+  context meter in `composerData` isn't what was billed, so aioptim leaves it out.
+- **Calls.** Nothing says which bubbles one response gave. Tools with nothing between them count as one call.
+- **Order.** `fullConversationHeadersOnly`, or since 3.26 `composerConvHeaders:<id>:<chunk>`.
+- **Project.** `workspaceIdentifier.uri.fsPath` or `trackedGitRepos[0].repoPath`; else the `workspaceId` in
+  the table `composerHeaders`, which leads to a `workspace.json`.
+- **Tools.** `toolFormerData{name, params, rawArgs, result, status, additionalData}`, the first three JSON in
+  a string. A shell result has `{output, exitCode, rejected}`, a read `{contents, totalLinesInFile}`, an edit
+  the hashes of the file before and after. A search only keeps its counts, in `additionalData`.
+- **Refused.** `additionalData.status: "rejected"`, `userDecision: "rejected"` or `status: "cancelled"`. The
+  last two were only seen in the app's code.
+- **Times.** `createdAt` on each bubble; since 3.25 also `startedAtMs` and `completedAtMs`. A command has
+  `additionalData.startedAtMs`, when it really ran.
+- **Prompts.** Cursor also writes prompts itself, without a `modelInfo`.
+- **Subagents.** `subagentInfo{parentComposerId, subagentTypeName}`.
+
+CLI (`store.db`) and app (`session.sqlite`): the same JSON messages, in `blobs`, and in the
+`agentKv:blob:<hash>` rows that the `agentHost:prompt:<n>` rows name in order.
+
+- **Tokens.** None.
+- **Results.** `providerOptions.cursor.highLevelToolCallResult{isError, output}`, seen in the CLI; `output`
+  has `success`, `failure` or `rejected`. That the app writes the same is an assumption: it shares the
+  message format.
+- **Times.** Only the minute in a prompt's `<timestamp>`, and `executionTime` (ms) of a command. aioptim adds
+  those up from the last prompt, so when a command ran is approximate, and how long it took is not.
+- **Compaction.** `providerOptions.cursor.isSummary` on the summary.
+- **Subagents.** `isSubagent` in the CLI's `meta.json`, without the parent. For the app, `data.sqlite` beside
+  `sessions/`: `ItemTable`, `agentHostDaemon:execConfig:<id>` → `parent.parentSessionId`.
+
+Left out: chats of before 2026 with `conversation[]` in `composerData`, and `agent-transcripts`, which
+repeat the same chats without a result.

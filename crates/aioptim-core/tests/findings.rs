@@ -322,6 +322,7 @@ fn sources_list_every_harness() {
             "Factory Droid",
             "Cline",
             "Continue",
+            "Cursor",
             "Vibe",
             "Zed"
         ]
