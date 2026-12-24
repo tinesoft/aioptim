@@ -199,3 +199,34 @@ fn text_droid_adds_is_no_prompt_and_an_empty_message_no_call() {
     assert!(fdr.supported);
     assert_eq!((fdr.sessions, fdr.problems.len()), (1, 0));
 }
+
+#[test]
+fn searches_that_find_nothing_and_undone_edits_are_seen() {
+    let m = Machine::new();
+    twice(&m, |c| {
+        for _ in 0..5 {
+            c.tool(
+                "Grep",
+                json!({"pattern": "x"}),
+                1,
+                "No matches found",
+                false,
+            );
+        }
+        for (old, new) in [
+            ("one", "two"),
+            ("two", "one"),
+            ("one", "two"),
+            ("two", "one"),
+        ] {
+            let input = json!({"file_path": "a.rs", "old_str": old, "new_str": new});
+            c.tool("Edit", input, 1, "done", false);
+        }
+        c.say(MODEL);
+    });
+    assert_eq!(
+        m.finding(RuleId::EmptySearch).evidence[0].label,
+        "5 found nothing"
+    );
+    assert_eq!(m.finding(RuleId::EditRevert).evidence[0].label, "2 reverts");
+}

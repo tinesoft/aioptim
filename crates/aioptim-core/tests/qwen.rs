@@ -287,3 +287,94 @@ fn archived_moved_and_unknown_sessions() {
         ["unknown format: managed session"]
     );
 }
+
+#[test]
+fn searches_that_find_nothing_and_undone_edits_are_seen() {
+    let m = Machine::new();
+    twice(&m, |c| {
+        for _ in 0..5 {
+            let id = c.ask("grep_search", json!({"pattern": "x"}));
+            c.answer(
+                &id,
+                "success",
+                "No matches found for pattern \"x\" in the workspace directory.",
+            );
+        }
+        for (old, new) in [
+            ("one", "two"),
+            ("two", "one"),
+            ("one", "two"),
+            ("two", "one"),
+        ] {
+            let args = json!({"file_path": "a.rs", "old_string": old, "new_string": new});
+            let id = c.ask("edit", args);
+            c.answer(&id, "success", "done");
+        }
+        c.calls(1);
+    });
+    assert_eq!(
+        m.finding(RuleId::EmptySearch).evidence[0].label,
+        "5 found nothing"
+    );
+    assert_eq!(m.finding(RuleId::EditRevert).evidence[0].label, "2 reverts");
+}
+
+#[test]
+fn a_long_file_read_in_one_go_is_a_whole_read() {
+    let m = Machine::new();
+    twice(&m, |c| {
+        let head = "Showing lines 1-1800 of 2000 total lines.\n\n---\n\n";
+        c.read(
+            json!({"file_path": "long.rs"}),
+            &format!("{head}{}", output(9000)),
+        );
+        c.calls(1);
+    });
+    assert_eq!(m.finding(RuleId::WholeRead).evidence[0].label, "2000 lines");
+}
+
+#[test]
+fn waiting_for_permission_is_seen_when_a_tool_is_alone() {
+    let m = Machine::new();
+    for n in 1..=5 {
+        let mut c = Chat::new(n, &m.project());
+        for _ in 0..2 {
+            let id = c.ask("run_shell_command", json!({"command": "git status"}));
+            let from = c.wait(60).clock.timestamp_millis();
+            let to = c.wait(1).clock.timestamp_millis();
+            c.telemetry(json!({"event.name": "tool_lifecycle", "callId": id,
+                "startedAt": from, "endedAt": to}));
+            c.answer(&id, "success", &shell_text(0, "clean"));
+        }
+        c.calls(1).save(m.home.path());
+    }
+    let f = m.finding(RuleId::ApprovalWait);
+    assert_eq!(f.evidence[0].label, "waited 2×, 120s in all");
+}
+
+#[test]
+fn a_subagent_that_returns_little_is_costly() {
+    let m = Machine::new();
+    for n in [1, 3] {
+        let mut parent = Chat::new(n, &m.project());
+        parent.calls(1).save(m.home.path());
+        let mut child = Chat::new(n + 1, &m.project());
+        for _ in 0..3 {
+            child.respond((90_000, 0, 100, 0), json!([{"text": "found it"}]));
+        }
+        let folder = parent
+            .folder(m.home.path())
+            .join("subagents")
+            .join(&parent.id);
+        let meta = json!({"model": MODEL, "agentType": "explorer"});
+        write(&folder.join("agent-x.jsonl"), &child.text());
+        write(&folder.join("agent-x.meta.json"), &meta.to_string());
+    }
+    let f = m.finding(RuleId::CostlySubagent);
+    assert!(
+        f.title.contains("explorer") || f.why.contains("explorer"),
+        "{} {}",
+        f.title,
+        f.why
+    );
+}

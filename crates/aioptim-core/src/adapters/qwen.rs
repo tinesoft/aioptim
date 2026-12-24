@@ -18,7 +18,7 @@ use super::common::{entries, parse_ts, records, str_at, u64_at};
 use super::events::Events;
 use super::{Adapter, AdapterWarning, ReadFile, StoreFile};
 use crate::model::{
-    Call, Event, HarnessId, LineRange, Outcome, Session, ToolCall, ToolKind, Usage,
+    estimate_tokens, Call, Event, HarnessId, LineRange, Outcome, Session, ToolCall, ToolKind, Usage,
 };
 use crate::Env;
 
@@ -100,6 +100,7 @@ impl Adapter for QwenCode {
             let meta = fs::read_to_string(file.path.with_extension("meta.json"));
             let meta: Value = serde_json::from_str(&meta.unwrap_or_default()).unwrap_or_default();
             t.model = str_at(&meta, "model").unwrap_or_default().to_owned();
+            t.subagent = str_at(&meta, "agentType").map(str::to_owned);
         } else if let Ok(telemetry) = fs::read(file.path.with_extension("telemetry.json")) {
             records(&String::from_utf8_lossy(&telemetry), |v| t.telemetry(v));
         }
@@ -136,6 +137,10 @@ struct Transcript {
     events: Events,
     cwd: Option<PathBuf>,
     title: Option<String>,
+    /// The kind of subagent.
+    subagent: Option<String>,
+    /// The size of the last text the model wrote: what a subagent returns.
+    last_text: Option<u64>,
     /// For records that don't name one.
     model: String,
     /// Tool call id to when it really ran, without the wait for permission.
@@ -193,6 +198,10 @@ impl Transcript {
             }),
         }
         for part in parts(r) {
+            let thought = part.get("thought").and_then(Value::as_bool) == Some(true);
+            if let (Some(text), false) = (str_at(part, "text"), thought) {
+                self.last_text = Some(estimate_tokens(text));
+            }
             if let Some(call) = part.get("functionCall") {
                 let mut name = str_at(call, "name").unwrap_or("tool");
                 let mut args = call.get("args").unwrap_or(&Value::Null);
@@ -239,8 +248,8 @@ impl Transcript {
                 tool.error = Some(shell_output(text).to_owned());
             }
             if tool.kind == ToolKind::Read {
-                if let Some(range) = shown(text) {
-                    tool.range = range;
+                if let Some((range, total)) = shown(text) {
+                    (tool.range, tool.total_lines) = (range, total);
                 }
             }
         }
@@ -288,7 +297,11 @@ impl Transcript {
 
     fn finish(mut self, path: &Path, parent: Option<String>) -> Option<Session> {
         for (id, (from, to)) in self.ran {
+            let alone = self.events.alone(&id);
             if let Some(tool) = self.events.tool(&id) {
+                // With others, the wait may be for them.
+                let waited = tool.started.filter(|_| alone).map(|asked| from - asked);
+                tool.waited_ms = waited.map(|w| w.num_milliseconds().max(0) as u64);
                 (tool.started, tool.ended) = (Some(from), Some(to));
             }
         }
@@ -300,8 +313,15 @@ impl Transcript {
         }
         let id = path.file_stem()?.to_string_lossy().into_owned();
         let project = self.cwd.map(|cwd| repo(&cwd));
-        self.events
-            .session(HarnessId::Qwn, id, project, self.title, parent)
+        let returned = self.last_text.filter(|_| parent.is_some());
+        let session = self
+            .events
+            .session(HarnessId::Qwn, id, project, self.title, parent)?;
+        Some(Session {
+            subagent: self.subagent,
+            returned_tokens: returned,
+            ..session
+        })
     }
 }
 
@@ -377,6 +397,7 @@ fn tool(name: &str, args: &Value, cwd: Option<&Path>) -> ToolCall {
         str_at(args, "file_path").or_else(|| str_at(args, "notebook_path")),
         cwd,
     );
+    tool.replaces(args);
     if kind == ToolKind::Shell {
         tool.command = str_at(args, "command").map(str::to_owned);
         tool.background = args.get("is_background").and_then(Value::as_bool) == Some(true);
@@ -392,11 +413,14 @@ fn tool(name: &str, args: &Value, cwd: Option<&Path>) -> ToolCall {
     tool
 }
 
-/// `Showing lines 1-200 of 900 total lines.` starts a read that was cut.
-fn shown(text: &str) -> Option<LineRange> {
-    let (lines, _) = text.strip_prefix("Showing lines ")?.split_once(" of ")?;
+/// `Showing lines 1-200 of 900 total lines.` starts a read that was cut. The total can be
+/// `at least 900`.
+fn shown(text: &str) -> Option<(LineRange, Option<u64>)> {
+    let (lines, rest) = text.strip_prefix("Showing lines ")?.split_once(" of ")?;
     let (from, to) = lines.split_once('-')?;
-    Some(LineRange::Lines(from.parse().ok()?, to.parse().ok()?))
+    let range = LineRange::Lines(from.parse().ok()?, to.parse().ok()?);
+    let total = rest.split(' ').next().and_then(|n| n.parse().ok());
+    Some((range, total))
 }
 
 /// What a command printed, out of the fields Qwen Code puts around it.

@@ -305,6 +305,8 @@ impl Reader {
                 text = message.unwrap_or_default().to_owned();
             }
             tool.answered(&text, outcome, updated);
+            let matches = result.get("match_count").and_then(Value::as_u64);
+            tool.found_nothing |= tool.kind == ToolKind::Search && matches == Some(0);
             // The time an answer from the user took is in between.
             if str_at(state, "approvalSource") != Some("user") {
                 tool.started = created;
@@ -318,6 +320,9 @@ impl Reader {
             // The offset counts from 0.
             if let (true, Some(from), Some(n)) = (cut || part, read("offset"), read("lines_read")) {
                 tool.range = LineRange::Lines(from + 1, from.saturating_add(n));
+            }
+            if !(cut || part) {
+                tool.total_lines = read("lines_read");
             }
         }
         self.events.ask(None, tool);
@@ -369,6 +374,8 @@ impl Reader {
                     None => Outcome::Ok,
                 };
                 tool.answered(error.unwrap_or(&text), outcome, None);
+                tool.found_nothing |=
+                    tool.kind == ToolKind::Search && text.lines().any(|l| l == "match_count: 0");
             }
             _ => {}
         }
@@ -457,6 +464,7 @@ fn tool(name: &str, input: &Value, cwd: Option<&Path>) -> ToolCall {
     };
     let mut tool = ToolCall::new(own, kind);
     tool.about(str_at(input, "path").or(str_at(input, "file_path")), cwd);
+    tool.replaces(input);
     if kind == ToolKind::Shell {
         tool.command = str_at(input, "command").map(str::to_owned);
         tool.background = own == "process.start";

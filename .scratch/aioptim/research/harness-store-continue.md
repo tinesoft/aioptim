@@ -245,3 +245,6 @@ Added 2026-12-24 for ticket 15, from the source at `5522c6f`. **Not checked on a
   holds it. An editor sets it on the last message that it covers, and keeps the others.
 - **Forks.** `cn --fork` copies the messages under a new id and starts the sum again at zero. No id is
   shared, so aioptim recognizes a copied response by the conversation up to it.
+- **Later rules.** An edit has `old_string` and `new_string`, alone or in `edits`. An empty search starts with
+  `No matches found`. How many lines a file has isn't recorded, so there is no "whole read".
+- **Add-ons.** aioptim doesn't read this harness's own setup yet, so it doesn't note which it used.

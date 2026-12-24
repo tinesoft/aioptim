@@ -309,3 +309,6 @@ the app server sends, not what is stored.
 - **Forks and imports** start with copies of the messages, whose ids start with `imported-`, without tools
   or tokens. A fork has a `parentSessionId`, like a subagent.
 - **Not read:** the journal of a turn that is still running, and the log layout, which gives a warning.
+- **Later rules.** An edit has `old_string` and `new_string`. A search has `match_count`. A read that was not cut
+  gives the number of lines in the file. The wait for approval has no time of its own.
+- **Add-ons.** aioptim doesn't read this harness's own setup yet, so it doesn't note which it used.

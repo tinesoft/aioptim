@@ -306,3 +306,8 @@ Added 2026-12-24 for ticket 13, from the source at `1199ed4` (v0.31.1). **Not ch
   calls are records of their own, without a model, which is in `agent-<id>.meta.json`.
 - **Branches.** `/branch` copies the records with their `uuid`.
 - **Rewinds** stay in the file: the calls were billed.
+- **Later rules.** An edit has `old_string` and `new_string`. An empty search starts with `No matches found` or
+  `No files found`. The head of a read that was cut has the number of lines in the file. A subagent's kind is
+  `agentType` in its `.meta.json`. The wait for permission is `startedAt` of `tool_lifecycle` minus the time of
+  the response, counted only for a tool that was asked for alone.
+- **Add-ons.** aioptim doesn't read this harness's own setup yet, so it doesn't note which it used.

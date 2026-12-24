@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use super::common::{content_text, entries, parse_ts, patched, records, str_at, u64_at};
+use super::common::{content_text, entries, hunks, parse_ts, patched, records, str_at, u64_at};
 use super::events::Events;
 use super::{Adapter, ReadFile, StoreFile};
 use crate::model::{
@@ -242,8 +242,10 @@ fn tool(name: &str, input: &Value, cwd: Option<&Path>) -> ToolCall {
     };
     let mut tool = ToolCall::new(name, kind);
     tool.about(str_at(input, "file_path"), cwd);
+    tool.replaces(input);
     if name == "ApplyPatch" {
         let patch = str_at(input, "input").or(str_at(input, "patch"));
+        tool.replaced = hunks(patch.unwrap_or_default());
         tool.changed = patched(patch.unwrap_or_default())
             .map(|f| cwd.map_or_else(|| f.into(), |cwd| cwd.join(f)))
             .collect();

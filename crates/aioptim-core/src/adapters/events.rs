@@ -4,10 +4,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
+use serde_json::Value;
 
-use super::common::first_line;
+use super::common::{first_line, str_at};
 use crate::model::{
-    estimate_tokens, Call, Event, HarnessId, Outcome, Session, SessionKey, ToolCall, ToolKind,
+    estimate_tokens, Call, Event, HarnessId, Outcome, Replaced, Session, SessionKey, ToolCall,
+    ToolKind,
 };
 
 type Time = Option<DateTime<Utc>>;
@@ -95,6 +97,13 @@ impl Events {
         only.map(str::to_owned)
     }
 
+    /// Whether the model asked for this tool and nothing else in one response.
+    pub fn alone(&self, id: &str) -> bool {
+        let is_tool = |at: usize| matches!(self.list.get(at), Some(Event::Tool(_)));
+        let at = self.tools.get(id).copied();
+        at.is_some_and(|at| at > 0 && !is_tool(at - 1) && !is_tool(at + 1))
+    }
+
     /// The session, unless nothing in it has a time or the model was never called.
     pub fn session(
         mut self,
@@ -138,6 +147,24 @@ impl ToolCall {
         self.outcome = outcome;
         self.ended = ts.or(self.ended);
         self.error = (outcome == Outcome::Failed).then(|| text.to_owned());
+        let nothing = ["No matches found", "No files found"];
+        self.found_nothing =
+            self.kind == ToolKind::Search && nothing.iter().any(|n| text.starts_with(n));
+    }
+
+    /// Notes what an edit replaces: one text, or several in `edits`.
+    pub(super) fn replaces(&mut self, input: &Value) {
+        if self.kind != ToolKind::Edit {
+            return;
+        }
+        let several = input.get("edits").and_then(Value::as_array);
+        for edit in several.into_iter().flatten().chain([input]) {
+            let old = str_at(edit, "old_string").or(str_at(edit, "old_str"));
+            let new = str_at(edit, "new_string").or(str_at(edit, "new_str"));
+            if let (Some(old), Some(new)) = (old, new) {
+                self.replaced.push(Replaced::new(old, new));
+            }
+        }
     }
 
     /// Notes the file a read or an edit is about, relative to the session's folder.

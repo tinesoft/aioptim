@@ -256,3 +256,40 @@ fn sessions_of_version_2_are_read_too() {
     let f = m.finding(RuleId::RetryLoop);
     assert!(f.why.contains("connection refused"), "{}", f.why);
 }
+
+#[test]
+fn searches_that_find_nothing_and_undone_edits_are_seen() {
+    let m = Machine::new();
+    twice(&m, |c| {
+        for _ in 0..5 {
+            let state = json!({"status": "completed", "output": {"type": "success", "content": [],
+                "structured_content": {"matches": "", "match_count": 0}}});
+            c.tool("grep", json!({"pattern": "x"}), 1, state);
+        }
+        for (old, new) in [
+            ("one", "two"),
+            ("two", "one"),
+            ("one", "two"),
+            ("two", "one"),
+        ] {
+            let input = json!({"file_path": "a.rs", "old_string": old, "new_string": new});
+            c.tool("file_system.edit", input, 1, json!({"status": "completed"}));
+        }
+        c.say();
+    });
+    assert_eq!(
+        m.finding(RuleId::EmptySearch).evidence[0].label,
+        "5 found nothing"
+    );
+    assert_eq!(m.finding(RuleId::EditRevert).evidence[0].label, "2 reverts");
+}
+
+#[test]
+fn a_long_file_read_in_one_go_is_a_whole_read() {
+    let m = Machine::new();
+    twice(&m, |c| {
+        c.read(json!({"path": "long.rs"}), (0, 1800), &output(9000))
+            .say();
+    });
+    assert_eq!(m.finding(RuleId::WholeRead).evidence[0].label, "1800 lines");
+}

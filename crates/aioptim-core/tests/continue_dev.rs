@@ -171,3 +171,35 @@ fn a_file_cut_short_is_reported() {
         cnt.problems
     );
 }
+
+#[test]
+fn searches_that_find_nothing_and_undone_edits_are_seen() {
+    let m = Machine::new();
+    twice(&m, |c| {
+        for _ in 0..5 {
+            let text = "No matches found for pattern \"x\".";
+            c.tool(
+                "Search",
+                json!({"pattern": "x"}),
+                "done",
+                json!({"content": text}),
+            );
+        }
+        for (old, new) in [
+            ("one", "two"),
+            ("two", "one"),
+            ("one", "two"),
+            ("two", "one"),
+        ] {
+            let edits = json!([{"old_string": old, "new_string": new}]);
+            let args = json!({"file_path": "a.rs", "edits": edits});
+            c.tool("MultiEdit", args, "done", json!({"content": "done"}));
+        }
+        c.calls(1);
+    });
+    assert_eq!(
+        m.finding(RuleId::EmptySearch).evidence[0].label,
+        "5 found nothing"
+    );
+    assert_eq!(m.finding(RuleId::EditRevert).evidence[0].label, "2 reverts");
+}

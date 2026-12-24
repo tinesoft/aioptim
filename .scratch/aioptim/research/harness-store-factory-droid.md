@@ -249,3 +249,6 @@ To check on a real session: whether a fork copies its parent's messages with the
 `outputTokens` has the thinking in it; what `Read`'s `offset` counts from, and the name of `Execute`'s
 background flag (`fireAndForget` is assumed); and whether `FACTORY_HOME` moves the store (it is not
 read, because no documentation has it).
+- **Later rules.** An edit has `old_str` and `new_str`, or `old_string` and `new_string`; `ApplyPatch` has the
+  patch. That an empty search starts with `No matches found` or `No files found` is a guess: no reader shows one.
+- **Add-ons.** aioptim doesn't read this harness's own setup yet, so it doesn't note which it used.

@@ -206,6 +206,7 @@ fn tool(state: &Value, cwd: Option<&Path>) -> ToolCall {
     let file = str_at(args, "filepath").or_else(|| str_at(args, "file_path"));
     let file = file.map(|f| local(f).unwrap_or_else(|| f.to_owned()));
     tool.about(file.as_deref(), cwd);
+    tool.replaces(args);
     if kind == ToolKind::Shell {
         tool.command = str_at(args, "command").map(str::to_owned);
         let wait = args.get("waitForCompletion").and_then(Value::as_bool);
