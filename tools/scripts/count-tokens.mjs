@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode, copilot-cli, antigravity, grok, aider)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode, copilot-cli, antigravity, grok, aider, devin)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -1296,6 +1296,76 @@ export const HARNESSES = {
                 });
             });
             return { responses, own: null };
+        },
+    },
+    devin: {
+        files() {
+            const data = [
+                process.env.XDG_DATA_HOME ??
+                    path.join(homedir(), '.local', 'share'),
+                ...(process.env.APPDATA ? [process.env.APPDATA] : []),
+            ];
+            return [
+                ...(process.env.DEVIN_SESSIONS_DIR
+                    ? [process.env.DEVIN_SESSIONS_DIR]
+                    : []),
+                ...data.flatMap((dir) =>
+                    ['cli', 'cli-federal'].map((b) =>
+                        path.join(dir, 'devin', b),
+                    ),
+                ),
+            ]
+                .map((dir) => path.join(dir, 'sessions.db'))
+                .filter((f) => existsSync(f));
+        },
+        // Every request has tokens. Only one that the current conversation has is a call.
+        database(db) {
+            const nodes = db.prepare(
+                `SELECT node_id AS id, parent_node_id AS parent, chat_message AS message
+                 FROM message_nodes WHERE session_id = ? ORDER BY node_id`,
+            );
+            return db
+                .prepare(
+                    'SELECT id, model, main_chain_id AS tip FROM sessions WHERE hidden = 0',
+                )
+                .all()
+                .map(({ id, model, tip }) => {
+                    const all = nodes.all(id);
+                    const parents = new Map(all.map((n) => [n.id, n.parent]));
+                    const chain = new Set();
+                    for (let at = tip; parents.has(at); at = parents.get(at)) {
+                        if (chain.has(at)) break;
+                        chain.add(at);
+                    }
+                    const responses = new Map();
+                    for (const node of all) {
+                        const message = JSON.parse(node.message);
+                        const about = message?.metadata;
+                        const u = about?.metrics;
+                        if (message?.role !== 'assistant' || !u) continue;
+                        const key = about.request_id ?? `${id} ${node.id}`;
+                        const own = about.generation_model ?? '';
+                        const name = (
+                            own && !own.startsWith('MODEL_') ? own : model
+                        )
+                            .replace(/-(xhigh|high|medium|low)$/, '')
+                            .replace(/^gpt-(\d+)-(\d)(?=-|$)/, 'gpt-$1.$2');
+                        const live = chain.size === 0 || chain.has(node.id);
+                        const call = live && name !== 'compactor' ? 1 : 0;
+                        responses.set(key, {
+                            model: name,
+                            calls: Math.max(
+                                call,
+                                responses.get(key)?.calls ?? 0,
+                            ),
+                            input: u.input_tokens ?? 0,
+                            output: u.output_tokens ?? 0,
+                            cache_read: u.cache_read_tokens ?? 0,
+                            cache_write: u.cache_creation_tokens ?? 0,
+                        });
+                    }
+                    return { id, session: id, responses, own: null };
+                });
         },
     },
 };

@@ -702,3 +702,44 @@ test('aider: each message has a rounded count, with the cached tokens in it or n
         ['haiku', 500, 72, 1290, 0],
     ]);
 });
+
+test('devin: a retry counts once, and only the main chain has calls', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(`CREATE TABLE sessions (id, model, main_chain_id, hidden);
+        CREATE TABLE message_nodes (session_id, node_id, parent_node_id, chat_message);
+        INSERT INTO sessions VALUES ('a', 'swe-2', 3, 0), ('h', 'swe-2', 1, 1)`);
+    const add = (id, parent, request, model) =>
+        db.prepare("INSERT INTO message_nodes VALUES ('a', ?, ?, ?)").run(
+            id,
+            parent,
+            JSON.stringify({
+                role: 'assistant',
+                metadata: {
+                    request_id: request,
+                    generation_model: model,
+                    metrics: {
+                        input_tokens: 1,
+                        output_tokens: 2,
+                        cache_read_tokens: 10,
+                        cache_creation_tokens: null,
+                    },
+                },
+            }),
+        );
+    add(1, null, 'r1', 'gpt-5-5-high');
+    add(2, null, 'r1', 'gpt-5-5-high');
+    add(3, 1, 'r2', 'MODEL_PRIVATE_1');
+    add(4, 1, 'r3', 'compactor');
+    const used = { input: 1, output: 2, cache_read: 10, cache_write: 0 };
+    const sessions = HARNESSES.devin.database(db);
+    assert.equal(sessions.length, 1);
+    assert.deepEqual(
+        [...sessions[0].responses.values()],
+        [
+            { model: 'gpt-5.5', calls: 1, ...used },
+            { model: 'swe-2', calls: 1, ...used },
+            { model: 'compactor', calls: 0, ...used },
+        ],
+    );
+    db.close();
+});
