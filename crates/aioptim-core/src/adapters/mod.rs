@@ -1,7 +1,10 @@
 //! Harness adapters: one per harness, behind a small trait. An adapter only reads: it never
 //! writes to, locks or migrates a harness's store.
 
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -9,11 +12,85 @@ use crate::model::{HarnessId, Session};
 use crate::Env;
 
 mod claude_code;
+mod common;
+mod opencode;
+mod snapshot;
+
+pub(crate) use snapshot::sweep;
+use snapshot::{sidecar, Snapshot};
 
 /// One file of a harness's store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreFile {
     pub path: PathBuf,
+    /// A SQLite database, which holds many sessions and is read from a snapshot copy.
+    pub sqlite: bool,
+}
+
+impl StoreFile {
+    pub fn file(path: PathBuf) -> Self {
+        StoreFile {
+            path,
+            sqlite: false,
+        }
+    }
+
+    pub fn sqlite(path: PathBuf) -> Self {
+        StoreFile { path, sqlite: true }
+    }
+
+    /// A store file known only by its path.
+    pub fn at(path: PathBuf) -> Self {
+        let mut head = [0; 16];
+        let sqlite = File::open(&path)
+            .and_then(|mut f| f.read_exact(&mut head))
+            .is_ok()
+            && &head == b"SQLite format 3\0";
+        StoreFile { path, sqlite }
+    }
+
+    /// The files whose size and time say whether it changed. A database's latest writes can be in
+    /// its `-wal` file alone.
+    pub fn parts(&self) -> Vec<PathBuf> {
+        let mut parts = vec![self.path.clone()];
+        if self.sqlite {
+            parts.push(sidecar(&self.path, "-wal"));
+        }
+        parts
+    }
+
+    /// Makes it ready to read: a database is copied into a new folder under `temp` first.
+    pub fn open(&self, temp: &Path) -> Opened {
+        let snapshot = self.sqlite.then(|| Snapshot::take(&self.path, temp));
+        Opened {
+            file: self.clone(),
+            snapshot,
+        }
+    }
+}
+
+/// A store file that is safe to read. A snapshot copy is deleted when it drops.
+pub(crate) struct Opened {
+    file: StoreFile,
+    snapshot: Option<io::Result<Snapshot>>,
+}
+
+impl Opened {
+    /// Reads the sessions in it: all of them, or only those with these ids.
+    pub fn read(&self, adapter: &dyn Adapter, only: Option<&HashSet<&str>>) -> ReadFile {
+        let from = match &self.snapshot {
+            None => &self.file.path,
+            Some(Ok(copy)) => copy.db(),
+            Some(Err(e)) => {
+                return ReadFile::unreadable(&self.file.path, format!("snapshot copy failed: {e}"))
+            }
+        };
+        let mut out = adapter.read(&self.file, from, only);
+        if let Some(ids) = only {
+            out.sessions.retain(|s| ids.contains(s.key.id.as_str()));
+        }
+        out
+    }
 }
 
 /// Something an adapter could not read, reported in Sources instead of failing.
@@ -22,6 +99,7 @@ pub struct StoreFile {
 pub enum AdapterWarning {
     ParseErrors { count: u32, first: String },
     StoreUnreadable { path: PathBuf, why: String },
+    UnknownFormat { what: String },
 }
 
 /// What an adapter read from one store file.
@@ -31,6 +109,18 @@ pub(crate) struct ReadFile {
     pub warnings: Vec<AdapterWarning>,
 }
 
+impl ReadFile {
+    fn unreadable(path: &Path, why: String) -> Self {
+        ReadFile {
+            sessions: vec![],
+            warnings: vec![AdapterWarning::StoreUnreadable {
+                path: path.to_path_buf(),
+                why,
+            }],
+        }
+    }
+}
+
 /// Finds and reads one harness's stores. Adapters only see the injected `Env`.
 pub(crate) trait Adapter: Sync {
     fn harness(&self) -> HarnessId;
@@ -38,11 +128,12 @@ pub(crate) trait Adapter: Sync {
     fn stores(&self, env: &Env) -> Vec<PathBuf>;
     /// The store files to read, in a stable order.
     fn discover(&self, env: &Env) -> Vec<StoreFile>;
-    /// Reads one store file. A bad record is skipped and counted, never fatal.
-    fn read(&self, file: &StoreFile) -> ReadFile;
+    /// Reads one store file from `from`: the file itself, or its snapshot copy. A bad record is
+    /// skipped and counted, never fatal. Of a store with many sessions, it may read `only` some.
+    fn read(&self, file: &StoreFile, from: &Path, only: Option<&HashSet<&str>>) -> ReadFile;
 }
 
-static REGISTRY: &[&dyn Adapter] = &[&claude_code::ClaudeCode];
+static REGISTRY: &[&dyn Adapter] = &[&claude_code::ClaudeCode, &opencode::OpenCode];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {
     REGISTRY

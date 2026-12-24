@@ -5,7 +5,10 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use common::{snapshot, Machine};
+use aioptim_core::HarnessId;
+use common::opencode::{database, root, Chat};
+use common::{output, snapshot, Machine};
+use serde_json::json;
 
 fn set_read_only(root: &Path, read_only: bool) {
     if root.is_dir() {
@@ -30,11 +33,23 @@ fn stores_and_projects_stay_untouched() {
             .calls(1);
     });
     let home = m.home.path();
+    // Open during the scan, as a running opencode keeps it: the sessions are in its `-wal` file.
+    let db = database(home);
+    for id in ["ses_a", "ses_b"] {
+        let mut chat = Chat::new(id, &m.project());
+        for _ in 0..3 {
+            chat.read("c.rs", json!({}), &output(5000), json!({}));
+        }
+        chat.calls(1).save_v2(&db, true);
+    }
+    assert!(root(home).join("opencode.db-wal").metadata().unwrap().len() > 0);
     set_read_only(home, true);
     let before = snapshot(home);
-    let findings = m.only().findings.len();
+    let report = m.only();
     let after = snapshot(home);
     set_read_only(home, false); // so the temp dir can be removed
-    assert_eq!(findings, 2);
+                                // One re-read in each harness, and the dead path.
+    assert_eq!(report.findings.len(), 3);
+    assert_eq!(report.harnesses, [HarnessId::Cla, HarnessId::Opc]);
     assert!(before == after, "something under the home changed");
 }

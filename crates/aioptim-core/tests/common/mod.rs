@@ -1,6 +1,7 @@
 //! Shared helpers for tests that drive `aioptim-core` on a fake home.
 #![allow(dead_code, unused_imports)]
 
+pub mod opencode;
 pub mod transcript;
 
 use std::path::{Path, PathBuf};

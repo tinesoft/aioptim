@@ -282,8 +282,10 @@ fn sources_list_every_harness() {
     let sources = m.open().sources().unwrap();
     assert_eq!(sources.len(), 19);
     assert_eq!((sources[0].name, sources[0].sessions), ("Claude Code", 2));
-    assert!(sources[0].supported);
-    assert!(sources[1..].iter().all(|s| !s.supported && s.sessions == 0));
+    assert!(sources[1..].iter().all(|s| s.sessions == 0));
+    let read: Vec<_> = sources.iter().filter(|s| s.supported).collect();
+    let read: Vec<_> = read.iter().map(|s| s.name).collect();
+    assert_eq!(read, ["Claude Code", "opencode"]);
 }
 
 #[test]

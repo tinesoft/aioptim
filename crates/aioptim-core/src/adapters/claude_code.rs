@@ -3,14 +3,15 @@
 //! See `.scratch/aioptim/research/harness-store-claude-code.md` for the store layout. aigrep's
 //! adapter keeps the text; this one keeps what a finding needs: tokens, tools, errors and times.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use super::{Adapter, AdapterWarning, ReadFile, StoreFile};
+use super::common::{content_text, entries, first_line, parse_ts, records, str_at};
+use super::{Adapter, ReadFile, StoreFile};
 use crate::model::{
     estimate_tokens, Call, Event, HarnessId, LineRange, Outcome, Session, SessionKey, ToolCall,
     ToolKind, Usage,
@@ -49,33 +50,21 @@ impl Adapter for ClaudeCode {
                 }
             }
         }
-        files.into_iter().map(|path| StoreFile { path }).collect()
+        files.into_iter().map(StoreFile::file).collect()
     }
 
-    fn read(&self, file: &StoreFile) -> ReadFile {
+    fn read(&self, file: &StoreFile, _: &Path, _: Option<&HashSet<&str>>) -> ReadFile {
         let mut out = ReadFile::default();
         let text = match fs::read(&file.path) {
             Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-            Err(e) => {
-                out.warnings.push(AdapterWarning::StoreUnreadable {
-                    path: file.path.clone(),
-                    why: e.to_string(),
-                });
-                return out;
-            }
+            Err(e) => return ReadFile::unreadable(&file.path, e.to_string()),
         };
         let parent = parent_transcript(&file.path);
         let mut t = Transcript {
             subagent: parent.is_some(),
             ..Transcript::default()
         };
-        t.parse(&text);
-        if t.bad_lines > 0 {
-            out.warnings.push(AdapterWarning::ParseErrors {
-                count: t.bad_lines,
-                first: std::mem::take(&mut t.first_bad),
-            });
-        }
+        out.warnings.extend(records(&text, |v| t.record(v)));
         // Metadata alone is not a session.
         let (Some(started), Some(updated)) = (t.first_ts, t.last_ts) else {
             return out;
@@ -104,14 +93,6 @@ impl Adapter for ClaudeCode {
         });
         out
     }
-}
-
-fn entries(dir: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = fs::read_dir(dir)
-        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
-        .unwrap_or_default();
-    out.sort();
-    out
 }
 
 fn stem(path: &Path) -> String {
@@ -153,10 +134,6 @@ fn first_cwd(path: &Path) -> Option<String> {
         .and_then(|v| str_at(&v, "cwd").map(str::to_owned))
 }
 
-fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
-    v.get(key).and_then(Value::as_str)
-}
-
 #[derive(Default)]
 struct Transcript {
     subagent: bool,
@@ -173,45 +150,16 @@ struct Transcript {
     /// `tool_use` id to when it really started, after any wait for permission. Often written
     /// before the `tool_use` itself.
     started: HashMap<String, DateTime<Utc>>,
-    bad_lines: u32,
-    first_bad: String,
 }
 
 impl Transcript {
-    fn parse(&mut self, text: &str) {
-        let complete = text.ends_with('\n');
-        let mut lines = text.lines().enumerate().peekable();
-        while let Some((n, line)) = lines.next() {
-            if line.trim().is_empty() {
-                continue;
-            }
-            // Records can be glued together on one line (`}{`).
-            for value in serde_json::Deserializer::from_str(line).into_iter::<Value>() {
-                match value {
-                    Ok(v) => self.record(&v),
-                    // The harness is still writing the last line.
-                    Err(_) if !complete && lines.peek().is_none() => break,
-                    Err(e) => {
-                        if self.bad_lines == 0 {
-                            self.first_bad = format!("line {}: {e}", n + 1);
-                        }
-                        self.bad_lines += 1;
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
     fn record(&mut self, v: &Value) {
         // Old versions wrote subagents into their parent's transcript. Mixed in, they would look
         // like the parent losing its cache on every call.
         if !self.subagent && v.get("isSidechain").and_then(Value::as_bool) == Some(true) {
             return;
         }
-        let ts = str_at(v, "timestamp")
-            .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
-            .map(|t| t.with_timezone(&Utc));
+        let ts = str_at(v, "timestamp").and_then(parse_ts);
         match str_at(v, "type") {
             Some("assistant") => {
                 self.seen(v, ts);
@@ -377,10 +325,7 @@ impl Transcript {
             return;
         };
         if self.first_prompt.is_none() {
-            self.first_prompt = text
-                .lines()
-                .find(|l| !l.trim().is_empty())
-                .map(|l| l.trim().to_owned());
+            self.first_prompt = first_line(&text);
         }
         self.events.push(Event::Prompt { ts });
     }
@@ -392,15 +337,7 @@ impl Transcript {
         let Some(Event::Tool(tool)) = self.events.get_mut(at) else {
             return;
         };
-        let text = match block.get("content") {
-            Some(Value::String(s)) => s.clone(),
-            Some(Value::Array(parts)) => parts
-                .iter()
-                .filter_map(|p| str_at(p, "text"))
-                .collect::<Vec<_>>()
-                .join("\n"),
-            _ => String::new(),
-        };
+        let text = content_text(block.get("content"));
         tool.ended = ts;
         tool.output_tokens = estimate_tokens(&text);
         let interrupted = result

@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use rayon::prelude::*;
 use serde::Serialize;
 
-use crate::adapters;
+use crate::adapters::{self, Opened, StoreFile};
 use crate::config::Config;
 use crate::db::{finding_hash, Db, SessionRow};
 use crate::model::{estimate_tokens, HarnessId, Session};
@@ -187,6 +187,7 @@ pub(crate) fn report(db: &Db, config: &Config, prices: &Prices, filter: &Filter)
     }
     let mut reader = Reader {
         db,
+        opened: HashMap::new(),
         parsed: HashMap::new(),
         read: HashMap::new(),
     };
@@ -415,6 +416,8 @@ fn short_id(hash: i64) -> String {
 /// Reads sessions again to show what the database only knows as a hash.
 struct Reader<'a> {
     db: &'a Db,
+    /// Databases copied once for the whole report.
+    opened: HashMap<PathBuf, Opened>,
     /// Parsed side by side, not yet looked at.
     parsed: HashMap<i64, Option<Session>>,
     read: HashMap<i64, Option<(Session, Vec<Hit>)>>,
@@ -454,13 +457,56 @@ impl Reader<'_> {
             rows.filter(|r| !self.read.contains_key(&r.id)).collect();
         wanted.sort_by_key(|r| r.id);
         wanted.dedup_by_key(|r| r.id);
-        let parsed: Vec<_> = wanted.par_iter().map(|r| (r.id, parse(r))).collect();
-        self.parsed.extend(parsed);
+        self.parse(&wanted);
+    }
+
+    /// Reads sessions from their stores, each store file once. `None` when the harness has
+    /// deleted one.
+    fn parse(&mut self, rows: &[&SessionRow]) {
+        let mut files: BTreeMap<&Path, Vec<&SessionRow>> = BTreeMap::new();
+        for row in rows {
+            files.entry(&row.path).or_default().push(row);
+        }
+        let temp = self.db.snapshots();
+        for path in files.keys() {
+            if !self.opened.contains_key(*path) {
+                let file = StoreFile::at(path.to_path_buf());
+                if file.sqlite {
+                    self.opened.insert(path.to_path_buf(), file.open(&temp));
+                }
+            }
+        }
+        let opened = &self.opened;
+        let read = |(path, rows): (&&Path, &Vec<&SessionRow>)| {
+            let adapter = adapters::adapter(rows[0].harness)?;
+            let ids = rows.iter().map(|r| r.session.as_str()).collect();
+            let file = match opened.get(*path) {
+                Some(opened) => opened.read(adapter, Some(&ids)),
+                None => StoreFile::file(path.to_path_buf())
+                    .open(&temp)
+                    .read(adapter, Some(&ids)),
+            };
+            Some(
+                file.sessions
+                    .into_iter()
+                    .map(|s| ((path.to_path_buf(), s.key.id.clone()), s))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let mut found: HashMap<(PathBuf, String), Session> =
+            files.par_iter().filter_map(read).flatten().collect();
+        for row in rows {
+            let session = found.remove(&(row.path.clone(), row.session.clone()));
+            self.parsed.insert(row.id, session);
+        }
     }
 
     fn session(&mut self, row: &SessionRow) -> Result<Option<&(Session, Vec<Hit>)>> {
         if !self.read.contains_key(&row.id) {
-            let mut found = self.parsed.remove(&row.id).unwrap_or_else(|| parse(row));
+            if !self.parsed.contains_key(&row.id) {
+                self.parse(&[row]);
+            }
+            let mut found = self.parsed.remove(&row.id).flatten();
             if let Some(session) = &mut found {
                 self.db.drop_copied(session, Some(row.id))?;
             }
@@ -472,18 +518,6 @@ impl Reader<'_> {
         }
         Ok(self.read[&row.id].as_ref())
     }
-}
-
-/// Reads one session from its store; `None` when the harness has deleted it.
-fn parse(row: &SessionRow) -> Option<Session> {
-    let file = adapters::StoreFile {
-        path: row.path.clone(),
-    };
-    adapters::adapter(row.harness)?
-        .read(&file)
-        .sessions
-        .into_iter()
-        .find(|s| s.key.id == row.session)
 }
 
 fn evidence(row: &SessionRow, title: Option<&str>, label: String) -> Evidence {
@@ -592,13 +626,14 @@ fn fix(hit: &Hit, root: Option<&Path>) -> Fix {
             "Ask for less in each call.",
             format!("`{subject}`: filter or limit the request to what the task needs."),
         ),
-        RuleId::BigOutput if subject == "WebFetch" => line(
+        RuleId::BigOutput if subject.eq_ignore_ascii_case("webfetch") => line(
             FixKind::Rule,
             "Fetch a smaller page.",
-            "With WebFetch, open the page that holds the answer, not a full reference or an index."
-                .to_owned(),
+            format!(
+                "With {subject}, open the page that holds the answer, not a full reference or an index."
+            ),
         ),
-        RuleId::BigOutput if matches!(&*subject, "Grep" | "Glob" | "LS") => line(
+        RuleId::BigOutput if matches!(&*subject, "Grep" | "Glob" | "LS" | "grep" | "glob" | "list") => line(
             FixKind::Rule,
             "Ask for file names first.",
             format!("With {subject}, name a folder or file type, and list files before content."),

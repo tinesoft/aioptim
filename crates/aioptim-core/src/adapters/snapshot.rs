@@ -1,23 +1,39 @@
 //! Snapshot copies of SQLite stores. A harness keeps its database open in WAL mode, and opening
 //! it, even read-only, can create `-wal`/`-shm` files next to it. So the core copies the database
-//! with its `-wal` and `-shm` files into a temp dir under the index dir, the adapter reads the
+//! with its `-wal` and `-shm` files into a temp dir under aioptim's data dir, the adapter reads the
 //! copy, and the copy is deleted when the snapshot drops.
 
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tempfile::TempDir;
 
 /// The sidecar files SQLite keeps next to a WAL database.
-pub(crate) const SIDECARS: [&str; 2] = ["-wal", "-shm"];
+const SIDECARS: [&str; 2] = ["-wal", "-shm"];
 
 /// `<db><suffix>`, e.g. `opencode.db-wal`.
 pub(crate) fn sidecar(db: &Path, suffix: &str) -> PathBuf {
     let mut name = OsString::from(db.as_os_str());
     name.push(suffix);
     PathBuf::from(name)
+}
+
+/// Deletes the copies in `parent` that a killed process left behind: they hold session text.
+/// Younger ones can belong to an aioptim that is running.
+pub(crate) fn sweep(parent: &Path) {
+    let old = |dir: &fs::DirEntry| {
+        let age = dir.metadata().ok()?.modified().ok()?.elapsed().ok()?;
+        Some(age > Duration::from_secs(3600))
+    };
+    for dir in fs::read_dir(parent).into_iter().flatten().flatten() {
+        if old(&dir) == Some(true) {
+            let _ = fs::remove_dir_all(dir.path());
+        }
+    }
+    let _ = fs::remove_dir(parent);
 }
 
 pub(crate) struct Snapshot {

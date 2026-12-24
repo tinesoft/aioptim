@@ -14,7 +14,7 @@ use crate::rules::{Hit, RuleId, Waste};
 use crate::Result;
 
 /// Bump when an adapter or a rule reads a session differently: every store file is read again.
-const READER_VERSION: i64 = 5;
+const READER_VERSION: i64 = 6;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS files (
@@ -43,6 +43,7 @@ CREATE INDEX IF NOT EXISTS calls_session ON calls(session);
 
 pub(crate) struct Db {
     conn: Connection,
+    dir: PathBuf,
 }
 
 /// Size and time of a store file: when both are unchanged, it isn't read again.
@@ -53,7 +54,17 @@ pub(crate) struct Stamp {
 }
 
 impl Stamp {
-    pub fn of(path: &Path) -> Option<Stamp> {
+    /// The latest time and the total size of the file's parts; `None` when it is gone.
+    pub fn of(file: &StoreFile) -> Option<Stamp> {
+        let mut parts = file.parts().into_iter().map(|p| Stamp::of_part(&p));
+        let main = parts.next()??;
+        Some(parts.flatten().fold(main, |sum, part| Stamp {
+            mtime: sum.mtime.max(part.mtime),
+            size: sum.size + part.size,
+        }))
+    }
+
+    fn of_part(path: &Path) -> Option<Stamp> {
         let meta = fs::metadata(path).ok()?;
         let mtime = meta
             .modified()
@@ -116,7 +127,15 @@ impl Db {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.execute_batch(SCHEMA)?;
-        Ok(Db { conn })
+        Ok(Db {
+            conn,
+            dir: dir.to_owned(),
+        })
+    }
+
+    /// Where snapshot copies of SQLite stores are made.
+    pub fn snapshots(&self) -> PathBuf {
+        self.dir.join("snapshots")
     }
 
     /// The stamps of the store files already read by this version.
@@ -241,20 +260,24 @@ pub(crate) struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    /// Replaces what is known of a store file, and returns its id.
+    /// Records a store file as read, and returns its id. What was known of the `read` sessions is
+    /// dropped. So is any other session, except in a database: the harness deleted that one, and
+    /// numbers outlive the sessions (ADR 0002).
     pub fn file(
         &self,
         harness: HarnessId,
         file: &StoreFile,
         stamp: Stamp,
         problem: Option<&str>,
+        read: &[Session],
     ) -> Result<i64> {
         let path = file.path.to_string_lossy();
-        self.conn
-            .execute("DELETE FROM files WHERE path = ?1", [&path])?;
-        self.conn.execute(
+        let id = self.conn.query_row(
             "INSERT INTO files (harness, path, mtime, size, version, problem)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (path) DO UPDATE SET harness = excluded.harness, mtime = excluded.mtime,
+                size = excluded.size, version = excluded.version, problem = excluded.problem
+             RETURNING id",
             params![
                 harness.code(),
                 path,
@@ -263,8 +286,20 @@ impl Writer<'_> {
                 READER_VERSION,
                 problem
             ],
+            |r| r.get(0),
         )?;
-        Ok(self.conn.last_insert_rowid())
+        if file.sqlite {
+            let mut old = self
+                .conn
+                .prepare_cached("DELETE FROM sessions WHERE file = ?1 AND session = ?2")?;
+            for session in read {
+                old.execute(params![id, session.key.id])?;
+            }
+        } else {
+            self.conn
+                .execute("DELETE FROM sessions WHERE file = ?1", [id])?;
+        }
+        Ok(id)
     }
 
     pub fn drop_copied(&self, session: &mut Session) -> Result<()> {

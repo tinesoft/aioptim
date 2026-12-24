@@ -279,3 +279,25 @@ opencode is not installed here, so no real sample was captured. Plan:
   id is unknown.
 - **Branch.** The mock shows `perf/bulk-stream`; opencode does not store a branch.
 - **Support level.** `full` is confirmed. No change.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 02, from the source at `09ff3e1` (v2) and `v1.19.6`. **Not checked on a
+real session.**
+
+- **Tokens.** On each assistant message: `tokens{input, output, reasoning, cache{read, write}}`.
+  Nothing overlaps: `input` leaves out the cache, and `output` leaves out the reasoning, which is
+  billed as output. In v2 a `compaction` message has its own.
+- **Forks and upgrades** give a message a new id but keep its time and tokens, so aioptim knows a
+  response by those.
+- **Exit code.** A command that failed still has the status `completed`; look at
+  `state.metadata.exit`.
+- **Refusals.** v2 has `state.error.type` (`permission.rejected`, `aborted`, `tool.interrupted`). v1
+  only has the message text.
+- **Times.** v1: `state.time{start, end}`. v2: `time{created, ran, completed}` on the part, where
+  `ran` comes after any wait for permission.
+- **Read ranges.** v1: `metadata.display{lineStart, lineEnd, totalLines}`. Otherwise `offset` (from 1)
+  and `limit` in the input; a cut output says where to go on.
+- **MCP tools** aren't marked, so they count as other tools.
+- **Pruning.** opencode can drop old tool results from the context (`time.compacted` in v1). Reading
+  the file again is then legitimate, and aioptim doesn't take that into account yet.

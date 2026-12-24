@@ -240,6 +240,24 @@ pub struct ToolCall {
 }
 
 impl ToolCall {
+    /// A tool the model asked for, before anything else is known about it.
+    pub fn new(name: impl Into<String>, kind: ToolKind) -> Self {
+        ToolCall {
+            name: name.into(),
+            kind,
+            file: None,
+            range: LineRange::Whole,
+            command: None,
+            changed: vec![],
+            background: false,
+            output_tokens: 0,
+            outcome: Outcome::Unknown,
+            error: None,
+            started: None,
+            ended: None,
+        }
+    }
+
     pub fn duration_ms(&self) -> u64 {
         match (self.background, self.started, self.ended) {
             (false, Some(a), Some(b)) => (b - a).num_milliseconds().max(0) as u64,

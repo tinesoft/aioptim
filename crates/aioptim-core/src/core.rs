@@ -84,13 +84,15 @@ impl Aioptim {
 
     /// Reads the store files that are new or changed since the last scan.
     pub fn scan(&mut self, on_progress: &mut dyn FnMut(Progress)) -> Result<ScanSummary> {
+        let temp = self.db.snapshots();
+        adapters::sweep(&temp);
         let known = self.db.stamps()?;
         let mut files = 0;
         let mut changed: Vec<(&'static dyn Adapter, StoreFile, Stamp)> = vec![];
         for adapter in adapters::registry() {
             for file in adapter.discover(&self.env) {
                 files += 1;
-                match Stamp::of(&file.path) {
+                match Stamp::of(&file) {
                     Some(stamp) if known.get(&file.path) != Some(&stamp) => {
                         changed.push((*adapter, file, stamp));
                     }
@@ -106,12 +108,18 @@ impl Aioptim {
         for batch in changed.chunks(BATCH) {
             let read: Vec<ReadFile> = batch
                 .par_iter()
-                .map(|(adapter, file, _)| adapter.read(file))
+                .map(|(adapter, file, _)| file.open(&temp).read(*adapter, None))
                 .collect();
             self.db.transaction(|w| {
                 for ((adapter, file, stamp), read) in batch.iter().zip(read) {
                     let problem = read.warnings.first().map(problem);
-                    let id = w.file(adapter.harness(), file, *stamp, problem.as_deref())?;
+                    let id = w.file(
+                        adapter.harness(),
+                        file,
+                        *stamp,
+                        problem.as_deref(),
+                        &read.sessions,
+                    )?;
                     for mut session in read.sessions {
                         w.drop_copied(&mut session)?;
                         if !session.events.iter().any(|e| matches!(e, Event::Call(_))) {
@@ -151,7 +159,7 @@ impl Aioptim {
                         .map(|a| a.stores(&self.env))
                         .unwrap_or_default()
                         .into_iter()
-                        .filter(|p| p.is_dir())
+                        .filter(|p| p.exists())
                         .collect(),
                     sessions,
                     problems,
@@ -168,6 +176,7 @@ fn problem(warning: &AdapterWarning) -> String {
             format!("{count} unreadable record{s} ({first})")
         }
         AdapterWarning::StoreUnreadable { why, .. } => format!("not readable: {why}"),
+        AdapterWarning::UnknownFormat { what } => format!("unknown format: {what}"),
     }
 }
 
