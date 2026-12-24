@@ -391,3 +391,38 @@ test('droid: the settings hold one sum, which covers no known number of calls', 
         ],
     );
 });
+
+test('continue: the sum counts for what no message has', () => {
+    const { responses } = HARNESSES.continue.read(
+        JSON.stringify({
+            sessionId: 's',
+            history: [
+                { message: { role: 'user', content: 'x' } },
+                {
+                    message: {
+                        role: 'assistant',
+                        content: 'y',
+                        usage: {
+                            promptTokens: 10,
+                            completionTokens: 1,
+                            promptTokensDetails: { cachedTokens: 5 },
+                        },
+                    },
+                },
+            ],
+            usage: {
+                promptTokens: 30,
+                completionTokens: 3,
+                promptTokensDetails: { cachedTokens: 5, cacheWriteTokens: 0 },
+            },
+        }),
+    );
+    const numbers = { model: '', cache_write: 0 };
+    assert.deepEqual(
+        [...responses.values()],
+        [
+            { ...numbers, calls: 1, input: 10, output: 1, cache_read: 5 },
+            { ...numbers, calls: 0, input: 20, output: 2, cache_read: 0 },
+        ],
+    );
+});

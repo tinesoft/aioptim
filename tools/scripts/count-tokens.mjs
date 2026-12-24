@@ -4,11 +4,12 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
 // Exits with 1 when a session differs from aioptim's numbers.
+import { createHash } from 'node:crypto';
 import {
     copyFileSync,
     existsSync,
@@ -713,6 +714,65 @@ export const HARNESSES = {
                 ),
                 own: null,
             };
+        },
+    },
+    continue: {
+        files() {
+            const root = path.join(
+                process.env.CONTINUE_GLOBAL_DIR ??
+                    path.join(homedir(), '.continue'),
+                'sessions',
+            );
+            if (!existsSync(root)) return [];
+            return readdirSync(root)
+                .filter((f) => f.endsWith('.json') && f !== 'sessions.json')
+                .map((f) => path.join(root, f));
+        },
+        session: (file) => path.basename(file, '.json'),
+        read(text) {
+            const session = JSON.parse(text);
+            const numbers = (u) => ({
+                input: u?.promptTokens ?? 0,
+                output: u?.completionTokens ?? 0,
+                cache_read: u?.promptTokensDetails?.cachedTokens ?? 0,
+                cache_write: u?.promptTokensDetails?.cacheWriteTokens ?? 0,
+            });
+            const used = (n) => Object.values(n).some((x) => x > 0);
+            const responses = new Map();
+            // What the session's sum has more than its messages: no message is recorded for it.
+            const rest = numbers(session.usage);
+            const models = new Set();
+            const before = createHash('sha256');
+            for (const item of session.history) {
+                const { message } = item;
+                before.update(JSON.stringify(message));
+                if (
+                    message.role !== 'assistant' ||
+                    message.content === item.conversationSummary
+                )
+                    continue;
+                const model =
+                    item.promptLogs?.[0]?.modelTitle ??
+                    session.chatModelTitle ??
+                    '';
+                models.add(model);
+                const n = numbers(message.usage);
+                if (!used(n)) continue;
+                for (const f in rest) rest[f] = Math.max(0, rest[f] - n[f]);
+                // A fork has the same messages up to here.
+                responses.set(before.copy().digest('hex'), {
+                    model,
+                    calls: 1,
+                    ...n,
+                });
+            }
+            if (models.size && used(rest))
+                responses.set(session.sessionId, {
+                    model: models.size === 1 ? [...models][0] : '',
+                    calls: 0,
+                    ...rest,
+                });
+            return { responses, own: null };
         },
     },
 };
