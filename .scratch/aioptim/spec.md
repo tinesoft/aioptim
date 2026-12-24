@@ -222,10 +222,10 @@ The tier says which findings a harness can support. It comes from the fields not
 | Tier | Harnesses | Findings |
 | --- | --- | --- |
 | Full | Claude Code, Codex CLI, opencode | All, with token and time savings |
-| Tokens | Kilo Code, Qwen Code, goose, Factory Droid, Cline, Continue, Cursor, Copilot VS Code, Zed | All that the recorded fields allow, with gaps shown |
-| Behaviour | Copilot CLI, Grok Build, Vibe, Kiro, Antigravity, Devin, Aider | Wandering, steering and corrections, without token savings |
+| Tokens | Kilo Code, Qwen Code, goose, Factory Droid, Cline, Continue, Cursor, Copilot VS Code, Vibe, Zed | All that the recorded fields allow, with gaps shown |
+| Behaviour | Copilot CLI, Grok Build, Kiro, Antigravity, Devin, Aider | Wandering, steering and corrections, without token savings |
 
-- **Partial token data:** Continue records tokens in its CLI only, Cursor in its editor sessions only, and Factory Droid and Zed per session rather than per call.
+- **Partial token data:** Continue records tokens in its CLI only, Cursor in its editor sessions only, and Factory Droid, Vibe and Zed per session rather than per call.
 - **May move up:** Grok Build has a usage file and Kiro has usage records, but their contents are not verified.
 - **Aider** keeps chat text only, so it gets the fewest findings.
 - A harness that changes its format drops to a warning in Sources, and never breaks a scan.

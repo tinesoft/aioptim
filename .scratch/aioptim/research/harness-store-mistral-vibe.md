@@ -280,3 +280,32 @@ OpenAI-compatible server (the CHANGELOG says providers without an API-key env va
   sessions older than 3.0 lack.
 - Not modelled in plan.md: forks and subagents as separate sessions, session titles, and legacy-to-Unified
   imports that create a duplicate session under a new id.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 16, from the source at `41cad90` (v3.2.9), and v2.20.0 and v2.26.1 for the old
+format. **Not checked on a real session.** It corrects "Transcript entries" above, which describes what
+the app server sends, not what is stored.
+
+- **Entries.** The stored ones have camelCase keys (`createdAt`, `updatedAt` in milliseconds). There is no
+  `tool_call` or `tool_result`: a tool is one `effect`, with `detail.toolName`, `detail.input` and
+  `state {status, output, error, approvalSource}`. A checkpoint has `kind`, not `checkpoint_kind`.
+- **Tokens.** One sum per session: `snapshot.session.tokenUsage` in the state file, and since 3.2.9 at the
+  latest a copy in `meta.json` (`token_usage`). `inputTokens` includes `cachedInputTokens`. Compactions are
+  in it. Subagents and forks have their own. Version 2 has `stats.session_prompt_tokens`,
+  `session_cached_tokens` (late versions) and `session_completion_tokens` in `meta.json`.
+- **Responses.** Nothing marks where one ends. aioptim starts another after a tool has ended, and
+  counts tools that overlap in time as asked for together.
+- **Tools.** `file_system.read_file`, `.write_file` (`path`), `.edit` (`file_path`), `.bash` (`command`),
+  `process.start` (in the background), `agents.spawn`; MCP tools are `mcp_<server>.<tool>`, connectors
+  `connector_<name>.<tool>`. Version 2 has the names without the group, and `file_path` everywhere.
+- **Errors.** `state.status` `failed`, with `error.code` `tool_denied` when refused; `cancelled` and `skipped`.
+  A command that exits with an error is `completed`: see `output.structured_content.returncode`.
+  Version 2 has `<tool_error>` and `<user_cancellation>` in the text.
+- **Times.** From `createdAt` to `updatedAt`, which has the wait for approval in it. aioptim leaves the time out
+  when `approvalSource` is `user`. Version 2 has no times.
+- **Reads.** `offset` counts from 0 in version 3 and from 1 in version 2. The result has the real `offset` and
+  `lines_read`.
+- **Forks and imports** start with copies of the messages, whose ids start with `imported-`, without tools
+  or tokens. A fork has a `parentSessionId`, like a subagent.
+- **Not read:** the journal of a turn that is still running, and the log layout, which gives a warning.

@@ -39,6 +39,7 @@ dependencies = [
  "blake3",
  "chrono",
  "dirs",
+ "flate2",
  "rayon",
  "regex",
  "rusqlite",

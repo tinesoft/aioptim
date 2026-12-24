@@ -24,6 +24,7 @@ mod opencode;
 mod qwen;
 mod snapshot;
 mod tasks;
+mod vibe;
 mod zed;
 
 pub(crate) use snapshot::sweep;
@@ -171,6 +172,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &qwen::QwenCode,
     &factory_droid::FactoryDroid,
     &continue_dev::Continue,
+    &vibe::Vibe,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

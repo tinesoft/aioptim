@@ -63,7 +63,7 @@ harnesses! {
     Cpv "cpv" "Copilot VS Code" Tokens,
     Cpc "cpc" "Copilot CLI" Behaviour,
     Grk "grk" "Grok Build" Behaviour,
-    Vib "vib" "Vibe" Behaviour,
+    Vib "vib" "Vibe" Tokens,
     Kir "kir" "Kiro" Behaviour,
     Agy "agy" "Antigravity" Behaviour,
     Zed "zed" "Zed" Tokens,

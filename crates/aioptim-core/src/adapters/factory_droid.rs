@@ -5,7 +5,7 @@
 //! See `.scratch/aioptim/research/harness-store-factory-droid.md`. Droid is closed source: what
 //! is read here is in its documentation, or in several tools that read real sessions.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -172,7 +172,11 @@ impl Transcript {
 
     fn finish(mut self, path: &Path, settings: &Value) -> Option<Session> {
         if let Some(usage) = settings.get("tokenUsage").and_then(usage) {
-            let model = self.model(settings);
+            let chosen = str_at(settings, "model").unwrap_or_default();
+            let model = self
+                .events
+                .only_model()
+                .unwrap_or_else(|| chosen.to_owned());
             self.events.list.push(Event::Total { model, usage });
         }
         // Where some versions keep it.
@@ -189,25 +193,6 @@ impl Transcript {
             self.title,
             self.parent.or(tagged),
         )
-    }
-
-    /// The model that used the session's tokens. With more than one, nothing says which used how
-    /// many, so it is unknown.
-    fn model(&self, settings: &Value) -> String {
-        let used: BTreeSet<&str> = self
-            .events
-            .list
-            .iter()
-            .filter_map(|e| match e {
-                Event::Call(call) if !call.model.is_empty() => Some(call.model.as_str()),
-                _ => None,
-            })
-            .collect();
-        match used.len() {
-            0 => str_at(settings, "model").unwrap_or_default().to_owned(),
-            1 => used.into_iter().collect(),
-            _ => String::new(),
-        }
     }
 }
 

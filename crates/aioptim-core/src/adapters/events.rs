@@ -80,6 +80,21 @@ impl Events {
         }
     }
 
+    /// The model that every call names: none when no call names one, and empty when they name more
+    /// than one, because nothing then says which used how much of a session's sum.
+    pub fn only_model(&self) -> Option<String> {
+        let mut only: Option<&str> = None;
+        for event in &self.list {
+            let Event::Call(call) = event else { continue };
+            match only {
+                _ if call.model.is_empty() => {}
+                Some(model) if model != call.model => return Some(String::new()),
+                _ => only = Some(&call.model),
+            }
+        }
+        only.map(str::to_owned)
+    }
+
     /// The session, unless nothing in it has a time or the model was never called.
     pub fn session(
         mut self,

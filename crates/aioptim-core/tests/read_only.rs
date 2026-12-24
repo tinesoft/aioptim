@@ -14,6 +14,7 @@ use common::opencode::{database, open, root, Chat};
 use common::qwen;
 use common::rollout::Rollout;
 use common::task::{extension, Kind, Task};
+use common::vibe;
 use common::zed::{self, Thread};
 use common::{output, snapshot, Machine};
 use serde_json::json;
@@ -119,6 +120,13 @@ fn stores_and_projects_stay_untouched() {
         }
         chat.calls(1).save(home);
     }
+    for n in [1, 2] {
+        let mut chat = vibe::Chat::new(n, &m.project());
+        for _ in 0..3 {
+            chat.read(json!({"path": "k.rs"}), (0, 90), &output(5000));
+        }
+        chat.say().save(home);
+    }
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -140,6 +148,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Fdr,
             HarnessId::Cln,
             HarnessId::Cnt,
+            HarnessId::Vib,
             HarnessId::Zed
         ]
     );
