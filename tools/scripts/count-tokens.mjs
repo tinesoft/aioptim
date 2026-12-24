@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -258,8 +258,9 @@ const kiloDatabase = opencodeStore(
 /**
  * One entry per harness. `files` lists the store files; `session` names the one the user started;
  * `read` gives each response's model and tokens by id, and the harness's own totals by model when
- * it records them. It gets the file's text and path. Tokens that no call is recorded for have
- * `calls: 0`. Write `read` from the store, not from the adapter: it is there to disagree.
+ * it records them. It gets the file's text and path, and the texts of the
+ * files `beside` it. Tokens that no call is recorded for have `calls: 0`. Write `read` from the
+ * store, not from the adapter: it is there to disagree.
  *
  * A store with many sessions in one file has `database` in place of `session` and `read`: it gives
  * the same for each session, with its `id`, from an open copy of the file. A harness with both kinds
@@ -627,14 +628,9 @@ export const HARNESSES = {
                 ? parent.split(path.sep)[0]
                 : path.basename(file, '.jsonl');
         },
-        read(text, file = '') {
-            const beside = (suffix) => {
-                const other = file.replace(/\.jsonl$/, suffix);
-                return other !== file && existsSync(other)
-                    ? readFileSync(other, 'utf8')
-                    : '';
-            };
-            const meta = JSON.parse(beside('.meta.json') || '{}');
+        beside: ['.telemetry.json', '.meta.json'],
+        read(text, file, telemetry = '', metadata = '') {
+            const meta = JSON.parse(metadata || '{}');
             const responses = new Map();
             // The prompt has the cached tokens in it. Reasoning can be beside the output.
             const add = (id, model, calls, prompt, cached, total) =>
@@ -646,7 +642,7 @@ export const HARNESSES = {
                     cache_read: cached,
                     cache_write: 0,
                 });
-            const lines = `${text}\n${beside('.telemetry.json')}`.split('\n');
+            const lines = `${text}\n${telemetry}`.split('\n');
             for (const line of lines) {
                 let r;
                 try {
@@ -682,6 +678,41 @@ export const HARNESSES = {
                     );
             }
             return { responses, own: null };
+        },
+    },
+    droid: {
+        // The tokens are not in the transcript but beside it, one sum for the session.
+        files() {
+            const root = path.join(homedir(), '.factory', 'sessions');
+            if (!existsSync(root)) return [];
+            return readdirSync(root, { recursive: true })
+                .filter((f) => f.endsWith('.jsonl'))
+                .map((f) => path.join(root, f));
+        },
+        session: (file) => path.basename(file, '.jsonl'),
+        beside: ['.settings.json'],
+        read(text, file, beside = '') {
+            const settings = JSON.parse(beside || '{}');
+            const u = settings.tokenUsage ?? {};
+            const sum = {
+                calls: 0,
+                input: u.inputTokens ?? 0,
+                output: u.outputTokens ?? 0,
+                cache_read: u.cacheReadTokens ?? 0,
+                cache_write: u.cacheCreationTokens ?? 0,
+            };
+            // The transcript names the model of each response; the settings the one chosen last.
+            const named = [...text.matchAll(/"modelId":"([^"]+)"/g)];
+            const models = [...new Set(named.map((m) => m[1]))];
+            const model =
+                models.length > 1 ? '' : (models[0] ?? settings.model ?? '');
+            const used = Object.values(sum).some((n) => n > 0);
+            return {
+                responses: new Map(
+                    used ? [[text.split('\n')[0], { model, ...sum }]] : [],
+                ),
+                own: null,
+            };
         },
     },
 };
@@ -778,11 +809,19 @@ function count(harness, db, file) {
         !bytes.toString('latin1', 0, 15).startsWith('SQLite format')
     ) {
         const text = file.endsWith('.zst') ? zstdDecompressSync(bytes) : bytes;
+        const beside = (harness.beside ?? [])
+            .map((suffix) => file.replace(/\.jsonl$/, suffix))
+            .map((f) => (existsSync(f) ? readFileSync(f) : Buffer.alloc(0)));
+        const size = [bytes, ...beside].reduce((n, b) => n + b.length, 0);
         return [
             {
                 session: harness.session(file),
-                ...harness.read(text.toString('utf8'), file),
-                stored: stored(db, file, bytes.length),
+                ...harness.read(
+                    text.toString('utf8'),
+                    file,
+                    ...beside.map((b) => b.toString('utf8')),
+                ),
+                stored: stored(db, file, size),
             },
         ];
     }

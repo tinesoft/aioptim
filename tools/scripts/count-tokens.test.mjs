@@ -361,3 +361,33 @@ test('qwen: cached input is not fresh, and a compaction is no call', () => {
         ],
     );
 });
+
+test('droid: the settings hold one sum, which covers no known number of calls', () => {
+    const { responses } = HARNESSES.droid.read(
+        '',
+        '',
+        JSON.stringify({
+            model: 'glm-5.3',
+            tokenUsage: {
+                inputTokens: 1,
+                outputTokens: 2,
+                cacheReadTokens: 3,
+                cacheCreationTokens: 4,
+                thinkingTokens: 5,
+            },
+        }),
+    );
+    assert.deepEqual(
+        [...responses.values()],
+        [
+            {
+                model: 'glm-5.3',
+                calls: 0,
+                input: 1,
+                output: 2,
+                cache_read: 3,
+                cache_write: 4,
+            },
+        ],
+    );
+});
