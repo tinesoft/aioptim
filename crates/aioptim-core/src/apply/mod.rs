@@ -17,7 +17,7 @@ use crate::rules::RuleId;
 use crate::{Env, Error, Result};
 
 mod diff;
-mod files;
+pub(crate) mod files;
 mod rewrite;
 
 pub use diff::{DiffLine, FileChange, FileDiff, LaterEdits};

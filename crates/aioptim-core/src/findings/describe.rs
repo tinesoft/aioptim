@@ -156,7 +156,7 @@ pub(super) fn describe(hit: &Hit, scope: &Scope) -> (String, String, Option<&'st
             "The same block of 10 or more lines is pasted into several sessions.".to_owned(),
             None,
         ),
-        // These come from the setup, not from hits.
+        // These come from the setup or the retro, not from hits.
         RuleId::UnusedMcp
         | RuleId::UnusedSkill
         | RuleId::Sprawl
@@ -166,7 +166,11 @@ pub(super) fn describe(hit: &Hit, scope: &Scope) -> (String, String, Option<&'st
         | RuleId::BareProhibition
         | RuleId::UnreadPointer
         | RuleId::NoGuardrail
-        | RuleId::BrokenGuardrail => (String::new(), String::new(), None),
+        | RuleId::BrokenGuardrail
+        | RuleId::NoOp
+        | RuleId::CodingStandard
+        | RuleId::MissingAccess
+        | RuleId::VagueStart => (String::new(), String::new(), None),
     }
 }
 
@@ -320,7 +324,11 @@ pub(super) fn fix(hit: &Hit, scope: &Scope) -> Option<Fix> {
         | RuleId::BareProhibition
         | RuleId::UnreadPointer
         | RuleId::NoGuardrail
-        | RuleId::BrokenGuardrail => return None,
+        | RuleId::BrokenGuardrail
+        | RuleId::NoOp
+        | RuleId::CodingStandard
+        | RuleId::MissingAccess
+        | RuleId::VagueStart => return None,
     })
 }
 
@@ -476,4 +484,19 @@ pub(super) fn stronger(rule: RuleId, said: &Said, files: &[String]) -> Option<Fi
             line.unwrap_or_default()
         ),
     ))
+}
+
+/// A title and a reason without the words of a session that `describe` puts in some of them.
+pub(super) fn without_quotes(rule: RuleId, title: &str, why: &str) -> (String, String) {
+    let before = |text: &str, sign: &str| match text.split_once(sign) {
+        Some((before, _)) => before.to_owned(),
+        None => text.to_owned(),
+    };
+    match rule {
+        RuleId::RepeatedCorrection | RuleId::RepeatedContext => {
+            (before(title, ": “"), why.to_owned())
+        }
+        RuleId::RetryLoop => (title.to_owned(), before(why, ": ") + "."),
+        _ => (title.to_owned(), why.to_owned()),
+    }
 }

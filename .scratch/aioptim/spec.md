@@ -25,7 +25,7 @@ The [interactive terminal mock](https://claude.ai/artifact/Sg5F5A2CVYG5ekEtdxbPE
 | `aioptim fix <finding>` | Prints the diff, then asks before applying it |
 | `aioptim undo [<fix>]` | Restores the backup, after asking. Without a fix, lists those applied and whether they worked |
 | `aioptim retro <project> [--with codex]` | Runs an LLM retro, after showing its estimated cost |
-| `aioptim report <project> [--format html] [--evidence]` | Writes an HTML, Markdown or JSON report |
+| `aioptim report <project> [--format html] [--evidence]` | Writes an HTML, Markdown or JSON report in the current folder. `--global` in place of a project reports on the global setup |
 | `aioptim sources` | Lists each harness, its sessions and its tier |
 | `aioptim prices update` | Downloads a newer price table, after asking |
 
@@ -192,13 +192,15 @@ A retro takes the findings the rules already made and judges what rules cannot. 
 
 1. **Prepare.** Collect the project’s findings, short excerpts of their evidence and its agent files. Redact them, and cap the total at 40k tokens.
 2. **Confirm.** Show the runner, what is sent and the estimated cost. The excerpts go to that harness’s provider.
-3. **Run.** Start the harness in its non-interactive mode, in an empty temporary folder, with tools off.
-4. **Check the answer.** It must match a fixed JSON format, and every finding must cite evidence that was sent. Anything else is dropped.
+3. **Run.** Start the harness in its non-interactive mode, in an empty temporary folder, with tools off. Codex CLI cannot turn all of them off, so it runs read-only and the dialog says so. An answer that comes with a tool call is thrown away.
+4. **Check the answer.** It must match a fixed JSON format, and every finding must cite evidence that was sent, in its own words. Anything else is dropped.
 5. **Add.** New findings are marked “from the retro”. Findings marked “possible” are confirmed or dismissed. Rewrites arrive as diffs to confirm.
 
 Session text can contain instructions, so it is sent as quoted data. With tools off and every change behind a diff, a hostile transcript cannot make the retro act.
 
-Retro runs are recorded by the harness as sessions of their own. AI Optimizer recognises its temporary folder and leaves them out of every count.
+A harness may record a retro as a session of its own. AI Optimizer recognises its temporary folder and leaves them out of every count.
+
+The last retro of each project is kept, and the next one replaces it.
 
 ## Before and after
 
@@ -210,6 +212,8 @@ Each applied fix is measured by its own rule: how often the problem happens per 
 | Lower | The rate fell by 20% or more |
 | No change | The rate moved by less than 20% |
 | Higher | The rate rose by 20% or more |
+
+A fix that a retro proposed is not measured, because no rule counts its problem.
 
 A problem of the setup counts as once per session until its rule no longer finds it.
 

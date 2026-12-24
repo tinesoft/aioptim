@@ -24,8 +24,9 @@ pub use core::{Aioptim, Progress, ScanSummary, SourceReport};
 pub use env::Env;
 pub use error::{Error, Result};
 pub use findings::{
-    Activity, AppliedFix, Evidence, Filter, Finding, FixResult, HarnessSpend, Impact,
-    ProjectReport, ProjectSpend, Report, Saving, SessionReport, Spend,
+    is_retro_folder, Activity, AppliedFix, Evidence, Filter, Finding, FixResult, HarnessSpend,
+    Impact, ProjectReport, ProjectSpend, Report, Retro, RetroEstimate, RetroRequest, Saving,
+    SessionReport, Spend, Verdict, RETRO_FOLDER,
 };
 pub use fix::{Change, Edit, Fix, FixKind, LineChange};
 pub use model::{HarnessId, HarnessInfo, Tier};

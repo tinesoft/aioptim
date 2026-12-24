@@ -47,6 +47,8 @@ ratatui = '0.29.0'
 # TLS library and no C toolchain beyond ring's.
 rustls = { version = '0.23.48', default-features = false, features = ['ring', 'std', 'tls12'] }
 serde_json = '1.0.157'
+# The empty folder a retro runs in.
+tempfile = '3.27.0'
 unicode-width = '0.2.0'
 ureq = { version = '3.6.0', default-features = false, features = ['gzip', 'rustls-no-provider', 'rustls-webpki-roots'] }
 

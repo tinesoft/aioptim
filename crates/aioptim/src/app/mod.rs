@@ -7,6 +7,7 @@
 //! drawing in `ui::modals`.
 
 mod changes;
+mod retro;
 mod settings;
 mod worker;
 
@@ -26,8 +27,10 @@ use ratatui::crossterm::event::{
 };
 use ratatui::Frame;
 
+use crate::report::Format;
 use crate::theme::Palette;
 use crate::ui::canvas::Rect;
+pub(crate) use retro::Asked;
 pub(crate) use settings::SETTINGS;
 use worker::{Act, News, Worker};
 
@@ -107,6 +110,10 @@ pub(crate) enum Modal {
     Prices,
     /// Asks before a fix is applied or undone; [`App::change`] is what it would write.
     Change,
+    /// Asks before a retro runs; [`App::retro`] is what it would send.
+    Retro,
+    /// Asks for the format of a report: a place in [`Format::ALL`].
+    Report(usize),
 }
 
 /// What the modal asks about.
@@ -116,15 +123,25 @@ pub(crate) enum Change {
     Undo(UndoPreview),
 }
 
+/// A main screen, or one that is a dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Screen {
+    Main(View),
+    Retro,
+    Report,
+}
+
 /// The screens the backquote key lists.
-pub(crate) const SCREENS: [(&str, View); 7] = [
-    ("1 · Fixes", View::Fixes),
-    ("Finding and its fix", View::Finding),
-    ("2 · Spend", View::Spend),
-    ("3 · Sessions", View::Sessions),
-    ("4 · Before and after", View::Proof),
-    ("Sources and tiers", View::Sources),
-    ("Settings", View::Settings),
+pub(crate) const SCREENS: [(&str, Screen); 9] = [
+    ("1 · Fixes", Screen::Main(View::Fixes)),
+    ("Finding and its fix", Screen::Main(View::Finding)),
+    ("2 · Spend", Screen::Main(View::Spend)),
+    ("3 · Sessions", Screen::Main(View::Sessions)),
+    ("4 · Before and after", Screen::Main(View::Proof)),
+    ("Sources and tiers", Screen::Main(View::Sources)),
+    ("Settings", Screen::Main(View::Settings)),
+    ("LLM retro", Screen::Retro),
+    ("Export a report", Screen::Report),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +178,10 @@ pub enum Click {
     /// A setting and the place of one of its values.
     Choice(usize, usize),
     Screen(usize),
+    /// A harness that can run the retro.
+    Runner(usize),
+    /// A format of a report.
+    Format(usize),
     CloseModal,
     Nothing,
 }
@@ -204,6 +225,7 @@ pub struct App {
     pub(crate) sources: Vec<SourceReport>,
     pub(crate) applied: Vec<AppliedFix>,
     pub(crate) change: Option<Change>,
+    pub(crate) retro: Option<Asked>,
     /// How far the diff of the modal is scrolled.
     pub(crate) diff_top: Cell<usize>,
     /// A fix, undo or preview is under way.
@@ -269,6 +291,7 @@ impl App {
             sources: vec![],
             applied: vec![],
             change: None,
+            retro: None,
             diff_top: Cell::new(0),
             busy: false,
             again: None,
@@ -316,7 +339,9 @@ impl App {
 
     /// Whether everything is read and shown, so that nothing changes without the user.
     pub fn settled(&self) -> bool {
-        self.scan.done && self.answered == self.asked && !self.busy && self.again.is_none()
+        let retro = self.retro.as_ref();
+        let retro = retro.is_none_or(|a| a.ready.is_some() && !a.running());
+        self.scan.done && self.answered == self.asked && !self.busy && self.again.is_none() && retro
     }
 
     pub(crate) fn today(&self) -> chrono::NaiveDate {
@@ -364,13 +389,16 @@ impl App {
     fn load(&mut self) {
         self.asked += 1;
         self.asked_at = Instant::now();
+        self.worker.load(self.asked, self.filter());
+    }
+
+    fn filter(&self) -> Filter {
         let days = self.config.since_days.map(i64::from);
-        let filter = Filter {
+        Filter {
             since: days.map(|n| self.now() - chrono::Duration::days(n)),
             min_sessions: self.config.min_sessions,
             ..Filter::default()
-        };
-        self.worker.load(self.asked, filter);
+        }
     }
 
     fn learn(&mut self, news: News) {
@@ -439,6 +467,8 @@ impl App {
                 }
             }
             News::Undone(result) => self.was_undone(result),
+            News::RetroReady(project, result) => self.retro_ready(&project, result),
+            News::RetroDone(result) => self.retro_done(result),
             // An answer to an older question.
             _ => {}
         }
@@ -628,7 +658,11 @@ impl App {
                 self.choose(value);
             }
             Click::Screen(i) => self.jump(i),
-            Click::CloseModal => self.modal = None,
+            Click::Runner(i) => self.pick_runner(i),
+            Click::Format(i) => self.modal = Some(Modal::Report(i)),
+            // A click beside the dialog is no reason to stop a retro that costs tokens.
+            Click::CloseModal if self.retro.as_ref().is_some_and(Asked::running) => {}
+            Click::CloseModal => return self.press(KeyCode::Esc),
             Click::Nothing => {}
         }
         Control::Continue
@@ -697,9 +731,8 @@ impl App {
                 self.config.accent = settings::next(aioptim_core::Accent::ALL, self.config.accent);
                 self.save();
             }
-            // Ticket 06 plugs in here: `r` asks to run a retro, `x` to write a report.
-            KeyCode::Char('r') => self.say("the LLM retro is not available yet", Tone::Info),
-            KeyCode::Char('x') => self.say("reports are not available yet", Tone::Info),
+            KeyCode::Char('r') => self.ask_retro(),
+            KeyCode::Char('x') => self.ask_report(),
             KeyCode::Esc => {
                 self.view = match self.view {
                     View::Finding => View::Fixes,
@@ -790,6 +823,7 @@ impl App {
     fn modal_key(&mut self, modal: Modal, key: KeyCode) -> Control {
         match (modal, key) {
             (Modal::Quit, KeyCode::Char('q') | KeyCode::Enter) => return Control::Quit,
+            (Modal::Retro, KeyCode::Esc) => self.close_retro(),
             (_, KeyCode::Esc) | (Modal::Help, KeyCode::Char('?')) => self.modal = None,
             (Modal::Screens(at), KeyCode::Down) => {
                 self.modal = Some(Modal::Screens((at + 1).min(SCREENS.len() - 1)));
@@ -808,6 +842,16 @@ impl App {
                 self.copy();
             }
             (Modal::Change, KeyCode::Enter) => self.confirm(),
+            (Modal::Retro, KeyCode::Left) => self.next_runner(false),
+            (Modal::Retro, KeyCode::Right) => self.next_runner(true),
+            (Modal::Retro, KeyCode::Enter) => self.run_retro(),
+            (Modal::Report(at), KeyCode::Down) => {
+                self.modal = Some(Modal::Report((at + 1).min(Format::ALL.len() - 1)));
+            }
+            (Modal::Report(at), KeyCode::Up) => {
+                self.modal = Some(Modal::Report(at.saturating_sub(1)));
+            }
+            (Modal::Report(at), KeyCode::Enter) => self.write_report(Format::ALL[at]),
             (Modal::Prices, KeyCode::Enter) => {
                 self.modal = None;
                 let today = self.now().with_timezone(&Local).format("%Y-%m-%d");
@@ -821,7 +865,12 @@ impl App {
 
     fn jump(&mut self, at: usize) {
         self.modal = None;
-        match SCREENS[at].1 {
+        let view = match SCREENS[at].1 {
+            Screen::Main(view) => view,
+            Screen::Retro => return self.ask_retro(),
+            Screen::Report => return self.ask_report(),
+        };
+        match view {
             View::Finding if self.selected_fix().is_none() => {
                 self.say("there is no finding to show", Tone::Info);
             }

@@ -60,6 +60,8 @@ pub struct AppliedFix {
 pub enum FixResult {
     /// Fewer than 10 sessions since the fix.
     TooEarly,
+    /// The retro found the problem, and no rule counts it.
+    NotMeasured,
     /// The rate fell by 20% or more.
     Lower,
     NoChange,
@@ -71,6 +73,12 @@ impl AppliedFix {
     /// It was measured and didn't help, so its finding asks for another fix.
     pub fn failed(&self) -> bool {
         matches!(self.result, FixResult::NoChange | FixResult::Higher)
+    }
+
+    /// The same without what its title quotes from sessions.
+    pub fn without_excerpts(mut self) -> AppliedFix {
+        self.title = super::describe::without_quotes(self.rule, &self.title, "").0;
+        self
     }
 
     /// It wrote a line for the model to follow, which the model can ignore.
@@ -113,7 +121,7 @@ pub(super) fn measure(
             .iter()
             .filter(|w| w.updated >= since)
             .partition(|w| w.started >= record.applied);
-        let mut early = (after.len() as u32) < ENOUGH;
+        let mut early = (after.len() as u32) < ENOUGH || about.rule.is_retro();
         let (rate_before, rate_after);
         let (mut trend_before, mut trend_after) = (vec![], vec![]);
         if about.rule.reads_setup() {
@@ -142,7 +150,9 @@ pub(super) fn measure(
             unit: unit(about.rule),
             sessions_before: before.len() as u32,
             sessions: after.len() as u32,
-            result: if early {
+            result: if about.rule.is_retro() {
+                FixResult::NotMeasured
+            } else if early {
                 FixResult::TooEarly
             } else {
                 compare(rate_before, rate_after)

@@ -4,7 +4,9 @@ use aioptim_core::{FixKind, LineChange};
 use ratatui::crossterm::event::KeyCode;
 
 use super::canvas::{clip, width, Canvas, Rect};
-use super::{category, diff_row, diff_rows, impact, kind, paragraph, percent, position, rule};
+use super::{
+    category, diff_row, diff_rows, doubt, impact, kind, paragraph, percent, position, rule,
+};
 use super::{scrolled, strip, DiffRow};
 use crate::app::{App, Click, Pane, CATEGORIES};
 use crate::text::{plural, time};
@@ -142,6 +144,7 @@ fn fixes(c: &mut Canvas, app: &App, b: Rect) {
             c.selected(Rect::new(b.x + 1, y, b.w - 2, 2), active);
         }
         let (mark, label, fg) = match impact(f.impact, &p) {
+            _ if f.is_dismissed() => ("–", "no", p.dim),
             _ if !open => ("✓", "done", p.good),
             impact => impact,
         };
@@ -164,14 +167,10 @@ fn fixes(c: &mut Canvas, app: &App, b: Rect) {
             (Some(target), k) => format!(" · {} in {target}", kind(k)),
             (None, k) => format!(" · {}, a task to copy", kind(k)),
         };
-        let possible = if f.possible.is_some() {
-            " · possible"
-        } else {
-            ""
-        };
-        let how = clip(&how, minutes - x - width(possible) + 1);
+        let (doubt, doubt_fg) = doubt(f, &p);
+        let how = clip(&how, minutes - x - width(doubt) + 1);
         x += c.text(x, y + 1, &how, p.dim, None, false);
-        c.text(x, y + 1, possible, p.warn, None, false);
+        c.text(x, y + 1, doubt, doubt_fg, None, false);
 
         c.rt(sessions, y, &f.sessions.to_string(), p.dim, None, false);
         let share = match f.saving.token_share {

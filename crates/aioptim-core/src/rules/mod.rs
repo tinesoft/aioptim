@@ -71,10 +71,15 @@ pub enum RuleId {
     LateCheck,
     RepeatedCorrection,
     RepeatedContext,
+    // Only the retro judges these; no rule here finds them.
+    NoOp,
+    CodingStandard,
+    MissingAccess,
+    VagueStart,
 }
 
 impl RuleId {
-    pub const ALL: [RuleId; 28] = [
+    pub const ALL: [RuleId; 32] = [
         RuleId::ReRead,
         RuleId::BigOutput,
         RuleId::WholeRead,
@@ -103,6 +108,10 @@ impl RuleId {
         RuleId::LateCheck,
         RuleId::RepeatedCorrection,
         RuleId::RepeatedContext,
+        RuleId::NoOp,
+        RuleId::CodingStandard,
+        RuleId::MissingAccess,
+        RuleId::VagueStart,
     ];
 
     /// `re-read`, as JSON and the database spell it.
@@ -136,6 +145,10 @@ impl RuleId {
             RuleId::LateCheck => "late-check",
             RuleId::RepeatedCorrection => "repeated-correction",
             RuleId::RepeatedContext => "repeated-context",
+            RuleId::NoOp => "no-op",
+            RuleId::CodingStandard => "coding-standard",
+            RuleId::MissingAccess => "missing-access",
+            RuleId::VagueStart => "vague-start",
         }
     }
 
@@ -161,7 +174,9 @@ impl RuleId {
             | RuleId::EmptySearch
             | RuleId::SlowCommand
             | RuleId::SerialCalls
-            | RuleId::ApprovalWait => Group::Wandering,
+            | RuleId::ApprovalWait
+            | RuleId::MissingAccess
+            | RuleId::VagueStart => Group::Wandering,
             RuleId::Sprawl
             | RuleId::Duplicate
             | RuleId::CachedLookup
@@ -170,7 +185,9 @@ impl RuleId {
             | RuleId::UnreadPointer
             | RuleId::NoGuardrail
             | RuleId::BrokenGuardrail
-            | RuleId::LateCheck => Group::Steering,
+            | RuleId::LateCheck
+            | RuleId::NoOp
+            | RuleId::CodingStandard => Group::Steering,
             RuleId::RepeatedCorrection | RuleId::RepeatedContext => Group::Corrections,
         }
     }
@@ -204,6 +221,14 @@ impl RuleId {
                 | RuleId::UnreadPointer
                 | RuleId::NoGuardrail
                 | RuleId::BrokenGuardrail
+        )
+    }
+
+    /// Whether only the retro finds it. No rule counts it, so its fix can't be measured.
+    pub fn is_retro(self) -> bool {
+        matches!(
+            self,
+            RuleId::NoOp | RuleId::CodingStandard | RuleId::MissingAccess | RuleId::VagueStart
         )
     }
 

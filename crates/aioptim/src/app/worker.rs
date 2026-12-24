@@ -2,12 +2,15 @@
 //! measured so far. The database lets one write while the other reads, so the terminal UI is
 //! usable during a first scan, and never waits for either.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::thread;
 
 use aioptim_core::{
-    Aioptim, AppliedFix, Env, Filter, Finding, Preview, Prices, Progress, Report, Result,
-    SessionReport, SourceReport, Spend, UndoPreview,
+    Aioptim, AppliedFix, Env, Filter, Finding, HarnessId, Preview, Prices, Progress, ProjectReport,
+    Report, Result, Retro, RetroEstimate, RetroRequest, SessionReport, SourceReport, Spend,
+    UndoPreview,
 };
 use chrono::{DateTime, Utc};
 
@@ -28,6 +31,12 @@ pub(crate) enum News {
     Applied(Result<AppliedFix>),
     UndoPreview(Result<UndoPreview>),
     Undone(Result<()>),
+    /// What a retro of the project with this path would send, and the estimate for each runner.
+    RetroReady(
+        String,
+        std::result::Result<(RetroRequest, Vec<RetroEstimate>), String>,
+    ),
+    RetroDone(std::result::Result<Retro, String>),
 }
 
 /// What the user does with a fix.
@@ -38,6 +47,9 @@ pub(crate) enum Act {
     PreviewUndo(String),
     Undo(UndoPreview),
 }
+
+/// A retro the user said yes to: what is sent, the harness and its model, and when.
+pub(crate) type Run = (RetroRequest, HarnessId, Option<String>, DateTime<Utc>);
 
 enum Ask {
     Load(u64, Filter),
@@ -104,6 +116,37 @@ impl Worker {
                 Act::Undo(preview) => News::Undone(core.and_then(|c| c.undo(&preview))),
             });
         });
+    }
+
+    /// Collects what a retro would send. Nothing leaves the machine yet.
+    pub fn prepare_retro(&self, project: ProjectReport, filter: Filter, runners: Vec<HarnessId>) {
+        let (env, tell) = (self.env.clone(), self.tell.clone());
+        thread::spawn(move || {
+            let prepare = || {
+                let core = Aioptim::open(env)?;
+                let request = core.prepare_retro(&project, &filter)?;
+                let estimates = runners.iter().map(|h| core.estimate_retro(&request, *h));
+                let estimates = estimates.collect::<Result<Vec<_>>>()?;
+                Ok((request, estimates))
+            };
+            let result = prepare().map_err(|e: aioptim_core::Error| e.to_string());
+            let _ = tell.send(News::RetroReady(project.path, result));
+        });
+    }
+
+    /// Runs a retro. Only after the user said yes.
+    pub fn run_retro(&self, run: Run, cancel: Arc<AtomicBool>) -> thread::JoinHandle<()> {
+        let (env, tell) = (self.env.clone(), self.tell.clone());
+        thread::spawn(move || {
+            let (request, harness, model, now) = run;
+            let answer = crate::runner::run(&env, harness, &request, model.as_deref(), &cancel);
+            let done = answer.and_then(|answer| {
+                let core = Aioptim::open(env);
+                core.and_then(|c| c.finish_retro(&request, harness, &answer, now))
+                    .map_err(|e| e.to_string())
+            });
+            let _ = tell.send(News::RetroDone(done));
+        })
     }
 
     /// Downloads the price table. Only after the user said yes.

@@ -4,11 +4,13 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use aioptim_core::{
-    AppliedFix, DiffLine, Env, FileChange, FileDiff, Finding, FixKind, FixResult, Impact,
-    LaterEdits, LineChange, Preview, ProjectReport, Report, SourceReport, UndoPreview,
+    AppliedFix, DiffLine, Env, FileChange, FileDiff, Finding, FixKind, FixResult, HarnessId,
+    Impact, LaterEdits, LineChange, Preview, ProjectReport, Report, Retro, RetroEstimate,
+    RetroRequest, SourceReport, UndoPreview, Verdict,
 };
 use chrono::Local;
 
+use crate::runner;
 use crate::style::Style;
 
 /// `950`, `12k`, `3.4M`.
@@ -89,7 +91,8 @@ pub(crate) fn report(
             ))
         )?;
     }
-    let applied = report.findings().filter(|f| !f.is_open()).count();
+    let applied = report.findings();
+    let applied = applied.filter(|f| f.is_applied()).count();
     if applied > 0 {
         let (s_, have) = if applied == 1 {
             ("", "has")
@@ -101,6 +104,17 @@ pub(crate) fn report(
             "{}",
             s.dim(&format!(
                 "{applied} finding{s_} {have} a fix applied. See if it works with: aioptim undo"
+            ))
+        )?;
+    }
+    let dismissed = report.findings().filter(|f| f.is_dismissed()).count();
+    if dismissed > 0 {
+        writeln!(
+            out,
+            "{}",
+            s.dim(&format!(
+                "{} dismissed by a retro. They come back when the next one doesn't.",
+                plural(dismissed as u32, "possible finding")
             ))
         )?;
     }
@@ -158,10 +172,18 @@ fn finding(out: &mut dyn Write, f: &Finding, s: Style) -> io::Result<()> {
     if f.possible.is_some() {
         facts.push("possible".to_owned());
     }
+    match f.retro {
+        Some(Verdict::Found) => facts.push("from the retro".to_owned()),
+        Some(Verdict::Confirmed { .. }) => facts.push("confirmed by the retro".to_owned()),
+        Some(Verdict::Dismissed { .. }) | None => {}
+    }
     writeln!(out, "{PAD}{}", s.dim(&facts.join(" · ")))?;
     writeln!(out, "{PAD}{}", safe(&f.why))?;
     if let Some(why) = f.possible {
         writeln!(out, "{PAD}{why}")?;
+    }
+    if let Some(Verdict::Confirmed { why }) = &f.retro {
+        writeln!(out, "{PAD}Retro: {}", safe(why))?;
     }
     if let Some(a) = &f.applied {
         let when = a.applied.with_timezone(&Local).format("%Y-%m-%d");
@@ -211,7 +233,7 @@ fn finding(out: &mut dyn Write, f: &Finding, s: Style) -> io::Result<()> {
     writeln!(out)
 }
 
-fn kind(kind: FixKind) -> &'static str {
+pub(crate) fn kind(kind: FixKind) -> &'static str {
     match kind {
         FixKind::Check => "check",
         FixKind::Config => "config",
@@ -223,7 +245,10 @@ fn kind(kind: FixKind) -> &'static str {
 }
 
 /// `4.0 re-reads a session before, 1.2 after (70% lower)`.
-fn outcome(a: &AppliedFix) -> String {
+pub(crate) fn outcome(a: &AppliedFix) -> String {
+    if a.result == FixResult::NotMeasured {
+        return "not measured: only a retro can see this problem".to_owned();
+    }
     let before = format!("{:.1} {} a session before", a.before, a.unit);
     let Some(after) = a.after else {
         return format!(
@@ -233,7 +258,7 @@ fn outcome(a: &AppliedFix) -> String {
     };
     let moved = || ((after / a.before - 1.0).abs() * 100.0).round();
     let result = match a.result {
-        FixResult::TooEarly => "too early to say".to_owned(),
+        FixResult::TooEarly | FixResult::NotMeasured => "too early to say".to_owned(),
         FixResult::NoChange => "no change".to_owned(),
         FixResult::Lower => format!("{}% lower", moved()),
         FixResult::Higher if a.before > 0.0 => format!("{}% higher", moved()),
@@ -370,7 +395,7 @@ pub(crate) fn applied(
             FixResult::Lower => s.good(&result),
             FixResult::Higher => s.bad(&result),
             FixResult::NoChange => s.accent(&result),
-            FixResult::TooEarly => s.dim(&result),
+            FixResult::TooEarly | FixResult::NotMeasured => s.dim(&result),
         };
         writeln!(out, "  {result}\n")?;
     }
@@ -382,6 +407,85 @@ pub(crate) fn applied(
              changed too.\nTake one back with: aioptim undo <id>"
         )
     )
+}
+
+/// What a retro sends, where, and what it costs. The question comes after it.
+pub(crate) fn retro(
+    out: &mut dyn Write,
+    r: &RetroRequest,
+    e: &RetroEstimate,
+    harness: HarnessId,
+    env: &Env,
+    s: Style,
+) -> io::Result<()> {
+    let name = harness.info().name;
+    let mut row = |label: &str, text: &str| {
+        writeln!(out, "{} {}", s.dim(&format!("{label:<16}")), safe(text))
+    };
+    row("Project", &env.tilde(Path::new(&r.project)))?;
+    row("Run with", name)?;
+    row(
+        "What is sent",
+        &format!(
+            "{} and short excerpts from {}",
+            plural(r.findings, "finding"),
+            plural(r.sessions, "session")
+        ),
+    )?;
+    if !r.files.is_empty() {
+        row("", &r.files.join(", "))?;
+    }
+    row("", "secrets already replaced")?;
+    row(
+        "Estimated cost",
+        &format!(
+            "about {} tokens in, {} out",
+            tokens(e.input),
+            tokens(e.output)
+        ),
+    )?;
+    if let Some(usd) = e.usd {
+        let model = e.model.as_deref().unwrap_or_default();
+        let usd = dollars(usd);
+        row("", &format!("about {usd} at API prices, with {model}"))?;
+    }
+    writeln!(
+        out,
+        "\nThe excerpts go to {name}'s provider. It cannot change your files. Rewrites come back as \
+         diffs for you to confirm."
+    )?;
+    if let Some(limits) = runner::limits(harness) {
+        writeln!(out, "{limits}")?;
+    }
+    writeln!(out)
+}
+
+pub(crate) fn retro_done(out: &mut dyn Write, r: &Retro, env: &Env, s: Style) -> io::Result<()> {
+    writeln!(
+        out,
+        "{}",
+        s.good(&format!(
+            "Retro done: {}, {} confirmed, {} dismissed.",
+            plural(r.added, "new finding"),
+            r.confirmed,
+            r.dismissed
+        ))
+    )?;
+    if r.dropped > 0 {
+        let (s_, they) = if r.dropped == 1 {
+            ("", "it")
+        } else {
+            ("s", "they")
+        };
+        writeln!(
+            out,
+            "Left out {} answer{s_}: {they} cited no evidence that was sent, or didn't keep to the \
+             format.",
+            r.dropped
+        )?;
+    }
+    let project = env.tilde(Path::new(&r.project));
+    writeln!(out, "See them with: aioptim findings --project {project}")
 }
 
 pub(crate) fn sources(

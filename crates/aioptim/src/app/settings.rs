@@ -4,6 +4,7 @@
 use aioptim_core::{HarnessId, OpenOn};
 
 use super::{App, Modal, Tone};
+use crate::runner::RUNNERS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Setting {
@@ -52,7 +53,7 @@ impl Setting {
                 "One very costly session always shows.",
             ),
             Setting::Payment => ("How you pay", "Set for each harness in config.toml."),
-            Setting::Retro => ("Retro runs with", "The LLM retro is not available yet."),
+            Setting::Retro => ("Retro runs with", "Only used when you start a retro."),
             Setting::Prices => ("Prices", "The only download, and only when you ask."),
             Setting::OpenOn => ("Open on", "The first screen."),
         }
@@ -60,8 +61,7 @@ impl Setting {
 }
 
 impl App {
-    /// The values of a setting, and the place of the one in use. The retro has none until
-    /// ticket 06 adds its runners.
+    /// The values of a setting, and the place of the one in use.
     pub(crate) fn choices(&self, setting: Setting) -> (Vec<String>, usize) {
         let c = &self.config;
         match setting {
@@ -92,7 +92,12 @@ impl App {
                 };
                 (all, at)
             }
-            Setting::Retro => (vec![], 0),
+            Setting::Retro => {
+                let mut all = vec!["ask each time".to_owned()];
+                all.extend(RUNNERS.iter().map(|h| h.info().name.to_owned()));
+                let at = RUNNERS.iter().position(|h| Some(*h) == c.retro_with);
+                (all, at.map_or(0, |at| at + 1))
+            }
             Setting::Prices => {
                 let bundled = aioptim_core::Prices::bundled().date == self.prices_date;
                 let from = if bundled { "bundled" } else { "downloaded" };
@@ -133,7 +138,9 @@ impl App {
                 };
                 self.dollars = true;
             }
-            Setting::Retro => {}
+            Setting::Retro => {
+                self.config.retro_with = value.checked_sub(1).map(|at| RUNNERS[at]);
+            }
             Setting::Prices if value == 1 => self.modal = Some(Modal::Prices),
             Setting::Prices => {}
             Setting::OpenOn => self.config.open_on = OpenOn::ALL[value],
@@ -145,7 +152,7 @@ impl App {
             self.config = before;
             return;
         }
-        if SETTINGS[self.setting] != Setting::OpenOn {
+        if !matches!(SETTINGS[self.setting], Setting::OpenOn | Setting::Retro) {
             self.load();
         }
     }

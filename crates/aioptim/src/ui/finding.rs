@@ -1,10 +1,10 @@
 //! One finding: the sessions that show it, how its saving is worked out, and its fix.
 
-use aioptim_core::{Finding, FixKind};
+use aioptim_core::{Finding, FixKind, Verdict};
 use ratatui::crossterm::event::KeyCode;
 
 use super::canvas::{clip, width, Canvas, Rect};
-use super::{button, can_apply, category, day, diff_row, fixes, impact, paragraph, rule};
+use super::{button, can_apply, category, day, diff_row, doubt, fixes, impact, paragraph, rule};
 use crate::app::{App, Click};
 use crate::text::{dollars, plural, time, tokens};
 
@@ -30,7 +30,8 @@ fn summary(c: &mut Canvas, app: &App, f: &Finding) {
     c.fill(Rect::new(3, 2, c.cols() - 6, 4), p.panel);
     c.put(3, 3, '▍', p.accent, panel, false);
     let (label, fg) = match impact(f.impact, &p) {
-        _ if !f.is_open() => ("✓ applied".to_owned(), p.good),
+        _ if f.is_applied() => ("✓ applied".to_owned(), p.good),
+        _ if f.is_dismissed() => ("dismissed".to_owned(), p.dim),
         (_, "n/a", fg) => ("impact unknown".to_owned(), fg),
         (_, label, fg) => (format!("{label} impact"), fg),
     };
@@ -60,14 +61,10 @@ fn summary(c: &mut Canvas, app: &App, f: &Finding) {
     };
     let all = app.selected_project().map_or(0, |p| p.sessions);
     let seen = format!(" · {project} · seen in {} of {all} sessions", f.sessions);
-    let possible = if f.possible.is_some() {
-        " · possible"
-    } else {
-        ""
-    };
-    let seen = clip(&seen, right - n - 1 - x - width(possible));
+    let (doubt, doubt_fg) = doubt(f, &p);
+    let seen = clip(&seen, right - n - 1 - x - width(doubt));
     x += c.text(x, 4, &seen, p.dim, panel, false);
-    c.text(x, 4, possible, p.warn, panel, false);
+    c.text(x, 4, doubt, doubt_fg, panel, false);
 }
 
 fn evidence(c: &mut Canvas, app: &App, f: &Finding, b: Rect) {
@@ -79,9 +76,18 @@ fn evidence(c: &mut Canvas, app: &App, f: &Finding, b: Rect) {
     let rows = f.evidence.len() as i32 + if more > 0 { 2 } else { 0 };
     let until = last - rows - 1;
     let mut y = paragraph(c, (x, b.y + 2, w), until, &f.why, p.fg);
-    if let Some(why) = f.possible {
-        let why = format!("Possible: {why}");
-        y = paragraph(c, (x, y, w), until, &why, p.warn);
+    let said = match (&f.retro, f.possible) {
+        (Some(Verdict::Confirmed { why }), _) => {
+            Some((format!("Confirmed by the retro: {why}"), p.info))
+        }
+        (Some(Verdict::Dismissed { why }), _) => {
+            Some((format!("Dismissed by the retro: {why}"), p.info))
+        }
+        (_, Some(why)) => Some((format!("Possible: {why}"), p.warn)),
+        _ => None,
+    };
+    if let Some((why, fg)) = said {
+        y = paragraph(c, (x, y, w), until, &why, fg);
     }
     y += 1;
     for e in &f.evidence {
@@ -229,7 +235,7 @@ fn fix(c: &mut Canvas, f: &Finding, b: Rect) {
     }
 
     let press = |k| Click::Press(KeyCode::Char(k));
-    if !f.is_open() {
+    if f.is_applied() {
         button(c, x, buttons, "u undo", false, press('u'));
         return;
     }

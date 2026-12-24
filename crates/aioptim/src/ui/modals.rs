@@ -6,8 +6,10 @@ use ratatui::style::Color;
 
 use super::canvas::{clip, Canvas, Rect};
 use super::{button, diff_row, diff_rows, finding, paragraph, DiffRow};
-use crate::app::{App, Change, Click, Modal, SCREENS};
-use crate::text::plural;
+use crate::app::{App, Asked, Change, Click, Modal, SCREENS};
+use crate::report::Format;
+use crate::runner;
+use crate::text::{dollars, plural, tokens};
 
 pub(super) fn draw(c: &mut Canvas, app: &App, modal: Modal) {
     match modal {
@@ -15,6 +17,12 @@ pub(super) fn draw(c: &mut Canvas, app: &App, modal: Modal) {
         Modal::Quit => quit(c),
         Modal::Screens(at) => screens(c, at),
         Modal::Prices => prices(c, app),
+        Modal::Retro => {
+            if let Some(asked) = &app.retro {
+                retro(c, app, asked);
+            }
+        }
+        Modal::Report(at) => report(c, app, at),
         Modal::Change => {
             if let Some(change) = &app.change {
                 confirm(c, app, change);
@@ -41,7 +49,6 @@ const ENTER: Click = Click::Press(KeyCode::Enter);
 
 type Keys = &'static [(&'static str, &'static str)];
 
-// Ticket 06 adds `r` and `x` to ACT, and `aioptim retro` to COMMANDS.
 const MOVE: Keys = &[
     ("↑↓ j k", "move"),
     ("tab", "projects or fixes"),
@@ -55,6 +62,8 @@ const ACT: Keys = &[
     ("c", "copy a fix"),
     ("i", "ignore a finding"),
     ("u", "undo an applied fix"),
+    ("r", "LLM retro for this project"),
+    ("x", "export a report"),
 ];
 const LOOK: Keys = &[
     ("f", "filter by kind"),
@@ -68,6 +77,7 @@ const COMMANDS: &[&str] = &[
     "aioptim findings --project .",
     "aioptim findings --json --since 90d",
     "aioptim fix <finding>",
+    "aioptim retro . --with codex",
     "aioptim prices update",
 ];
 
@@ -131,6 +141,148 @@ fn prices(c: &mut Canvas, app: &App) {
     paragraph(c, (x, b.y + 4, w), b.y + 7, &what, p.dim);
     let next = button(c, x, b.y + 9, "enter download", true, ENTER);
     button(c, next, b.y + 9, "esc cancel", false, ESC);
+}
+
+fn retro(c: &mut Canvas, app: &App, asked: &Asked) {
+    let b = open(c, 84, 26, "Run an LLM retro?");
+    let p = c.p;
+    let (x, w) = (b.x + 4, b.w - 8);
+    let value = x + 18;
+    let room = b.right() - 3 - value;
+    let label = |c: &mut Canvas, y: i32, text: &str| {
+        c.text(x, b.y + y, text, p.dim, None, false);
+    };
+    label(c, 2, "Project");
+    let name = clip(&app.name(&asked.project), room);
+    c.text(value, b.y + 2, &name, p.fg, None, true);
+    label(c, 4, "Run with");
+    let mut at = value;
+    for (i, h) in asked.runners.iter().enumerate() {
+        let on = i == asked.runner;
+        let (fg, bg) = if on {
+            (p.accent, p.sel)
+        } else {
+            (p.dim, p.panel)
+        };
+        let n = c.text(
+            at,
+            b.y + 4,
+            &format!(" {} ", h.info().name),
+            fg,
+            Some(bg),
+            on,
+        );
+        c.reg(at, b.y + 4, n, 1, Click::Runner(i));
+        at += n + 1;
+    }
+    label(c, 6, "What is sent");
+    label(c, 10, "Estimated cost");
+    if let Some((request, estimates)) = &asked.ready {
+        let sent = [
+            format!(
+                "{} and short excerpts from {}",
+                plural(request.findings, "finding"),
+                plural(request.sessions, "session")
+            ),
+            match request.files.as_slice() {
+                [] => "no agent file".to_owned(),
+                files => files.join(", "),
+            },
+            "secrets already replaced".to_owned(),
+        ];
+        for (line, y) in sent.iter().zip(b.y + 6..) {
+            c.text(value, y, &clip(line, room), p.fg, None, false);
+        }
+        let e = &estimates[asked.runner];
+        let cost = format!(
+            "about {} tokens in, {} out",
+            tokens(e.input),
+            tokens(e.output)
+        );
+        c.text(value, b.y + 10, &cost, p.fg, None, true);
+        if let (Some(usd), true) = (e.usd, app.dollars) {
+            let usd = format!("about {} at API prices", dollars(usd));
+            c.text(value, b.y + 11, &usd, p.dim, None, false);
+        }
+    } else {
+        c.text(value, b.y + 6, "collecting it…", p.dim, None, false);
+    }
+    label(c, 13, "What it adds");
+    let adds = [
+        "Lines that change nothing, and clearer rewrites",
+        "A check of the findings marked possible",
+        "Information the agent was missing",
+    ];
+    for (line, y) in adds.iter().zip(b.y + 13..) {
+        c.text(value, y, line, p.fg, None, false);
+    }
+    let harness = asked.harness();
+    let note = "The excerpts go to that tool's provider. It cannot change your files. Rewrites \
+                come back as diffs for you to confirm.";
+    let last = b.bottom() - 4;
+    let y = paragraph(c, (x, b.y + 17, w), last, note, p.dim);
+    if let Some(limits) = runner::limits(harness) {
+        paragraph(c, (x, y, w), last, limits, p.warn);
+    }
+    let buttons = b.bottom() - 2;
+    if asked.running() {
+        let text = format!("▸ running in {}…", harness.info().name);
+        let n = c.text(x, buttons, &text, p.accent, None, true);
+        button(c, x + n + 2, buttons, "esc stop", false, ESC);
+        return;
+    }
+    let ready = asked.ready.is_some();
+    let next = button(c, x, buttons, "enter run", ready, ENTER);
+    button(c, next, buttons, "esc cancel", false, ESC);
+}
+
+fn report(c: &mut Canvas, app: &App, at: usize) {
+    let b = open(c, 76, 20, "Export a report");
+    let p = c.p;
+    let x = b.x + 4;
+    let global = app.is_global(app.project);
+    let path = app.selected_project().map_or("", |p| p.path.as_str());
+    let (about, args) = match global {
+        true => ("your global setup".to_owned(), "--global".to_owned()),
+        false => (app.name(path), app.env.tilde(path.as_ref())),
+    };
+    let w = b.w - 8;
+    c.text(
+        x,
+        b.y + 2,
+        &clip(&format!("For {about}"), w),
+        p.dim,
+        None,
+        false,
+    );
+    for (i, format) in Format::ALL.into_iter().enumerate() {
+        let (name, what) = match format {
+            Format::Html => ("HTML", "one file, opens in any browser"),
+            Format::Md => ("Markdown", "for a pull request or a wiki"),
+            Format::Json => ("JSON", "every finding, for scripts"),
+        };
+        let (y, on) = (b.y + 4 + i as i32 * 2, i == at);
+        if on {
+            c.fill(Rect::new(b.x + 2, y, b.w - 4, 1), p.sel);
+        }
+        let (mark, fg) = if on {
+            ("●", p.accent)
+        } else {
+            ("○", p.dim)
+        };
+        c.text(x, y, mark, fg, None, false);
+        let fg = if on { p.sel_fg } else { p.fg };
+        c.text(x + 3, y, name, fg, None, on);
+        c.text(x + 16, y, what, p.dim, None, false);
+        c.reg(b.x + 2, y, b.w - 4, 1, Click::Format(i));
+    }
+    let note = "Session titles and excerpts are left out unless you add --evidence.";
+    c.text(x, b.y + 11, note, p.dim, None, false);
+    c.text(x, b.y + 13, "Same thing, headless", p.dim, None, false);
+    let same = format!("aioptim report {args} --format {}", Format::ALL[at].name());
+    c.text(x, b.y + 14, &clip(&same, w), p.accent, None, false);
+    let next = button(c, x, b.y + 17, "enter write", true, ENTER);
+    button(c, next, b.y + 17, "esc cancel", false, ESC);
 }
 
 /// A line of the full diff: a file's name, or a line of it.

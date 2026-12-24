@@ -150,8 +150,10 @@ fn detail(c: &mut Canvas, app: &App, b: Rect) {
         c.text(6, y, glyph, fg, None, false);
         let n = c.text(8, y, &clip(&f.title, b.w - 40), p.fg, None, false);
         let mut about = rule(f.rule);
-        if !f.is_open() {
+        if f.is_applied() {
             about.push_str(" · applied");
+        } else if f.is_dismissed() {
+            about.push_str(" · dismissed by the retro");
         }
         c.text(10 + n, y, &about, p.dim, None, false);
         c.reg(6, y, n + 2, 1, Click::Finding(f.id.clone()));

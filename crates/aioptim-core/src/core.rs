@@ -10,7 +10,10 @@ use crate::adapters::{self, Adapter, AdapterWarning, ReadFile, StoreFile};
 use crate::apply::{self, Backups, Preview, UndoPreview};
 use crate::config::Config;
 use crate::db::{Db, Stamp};
-use crate::findings::{self, AppliedFix, Filter, Finding, Report, SessionReport, Spend};
+use crate::findings::{
+    self, AppliedFix, Filter, Finding, ProjectReport, Report, Retro, RetroEstimate, RetroRequest,
+    SessionReport, Spend,
+};
 use crate::fix::FixKind;
 use crate::model::{Event, HarnessId, Session, Tier};
 use crate::prices::Prices;
@@ -128,6 +131,14 @@ impl Aioptim {
                         &read.sessions,
                     )?;
                     for mut session in read.sessions {
+                        // A retro is aioptim's own session, not the user's.
+                        if session
+                            .project
+                            .as_deref()
+                            .is_some_and(findings::is_retro_folder)
+                        {
+                            continue;
+                        }
                         w.drop_copied(&mut session)?;
                         if !session.events.iter().any(|e| matches!(e, Event::Call(_))) {
                             continue;
@@ -211,6 +222,43 @@ impl Aioptim {
     /// Every fix that was applied and not undone, with its result, the newest first.
     pub fn applied(&self) -> Result<Vec<AppliedFix>> {
         findings::applied(&self.env, &self.db, &self.config, &self.prices)
+    }
+
+    /// What a retro of a project would send, to show before asking. `project` is one of the
+    /// projects that `findings` gave for `filter`. Nothing is sent: the front end hands
+    /// [`RetroRequest::instructions`] and [`RetroRequest::data`] to a harness, and its answer to
+    /// [`finish_retro`].
+    ///
+    /// [`finish_retro`]: Aioptim::finish_retro
+    pub fn prepare_retro(&self, project: &ProjectReport, filter: &Filter) -> Result<RetroRequest> {
+        findings::prepare_retro(&self.env, &self.db, project, filter)
+    }
+
+    /// About what a retro costs with `harness`, for the model its last session used.
+    pub fn estimate_retro(
+        &self,
+        request: &RetroRequest,
+        harness: HarnessId,
+    ) -> Result<RetroEstimate> {
+        findings::estimate_retro(&self.db, &self.config, &self.prices, request, harness)
+    }
+
+    /// Checks what the model answered and keeps what holds up, in place of the project's last
+    /// retro. `findings` then has the new findings and the verdicts. `Error::Retro` when the
+    /// answer isn't in the format asked for: the last retro stays.
+    pub fn finish_retro(
+        &self,
+        request: &RetroRequest,
+        harness: HarnessId,
+        answer: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Retro> {
+        findings::finish_retro(&self.env, request, harness, answer, now)
+    }
+
+    /// The last retro of a project, by its path.
+    pub fn last_retro(&self, project: &str) -> Result<Option<Retro>> {
+        findings::last_retro(&self.env, project)
     }
 
     fn applied_fix(&self, id: &str) -> Result<AppliedFix> {

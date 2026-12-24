@@ -36,6 +36,7 @@ fn result(a: &AppliedFix, p: &Palette) -> (String, Color) {
     let after = a.after.unwrap_or(a.before);
     match a.result {
         FixResult::TooEarly => ("… too early".to_owned(), p.dim),
+        FixResult::NotMeasured => ("not measured".to_owned(), p.dim),
         FixResult::Lower => (format!("↓ {}lower", moved(after)), p.good),
         FixResult::NoChange => ("= no change".to_owned(), p.warn),
         FixResult::Higher => (format!("↑ {}higher", moved(after)), p.bad),
@@ -89,7 +90,11 @@ fn list(c: &mut Canvas, app: &App, b: Rect) {
         };
         c.text(project, y, &clip(&name, 17), p.dim, None, false);
         c.text(on_day, y, &day(a.applied), p.dim, None, false);
-        c.rt(before, y, &rate(a.before), p.fg, None, false);
+        let was = match a.result {
+            FixResult::NotMeasured => "—".to_owned(),
+            _ => rate(a.before),
+        };
+        c.rt(before, y, &was, p.fg, None, false);
         let now = a.after.map_or("—".to_owned(), rate);
         c.rt(after, y, &now, p.fg, None, false);
         c.rt(sessions, y, &a.sessions.to_string(), p.dim, None, false);
@@ -122,7 +127,10 @@ fn trend(c: &mut Canvas, app: &App, a: &AppliedFix, b: Rect) {
             c.text(x, floor + 1, &rate(*v), p.dim, None, false);
         }
     }
-    if a.trend_before.is_empty() && a.trend_after.is_empty() {
+    if a.result == FixResult::NotMeasured {
+        let text = "A model found this, and no rule counts it, so there is nothing to draw.";
+        paragraph(c, (8, b.y + 5, 60), floor, text, p.dim);
+    } else if a.trend_before.is_empty() && a.trend_after.is_empty() {
         let text = "This rule reads your setup, not what happened in each session, so there is \
                     nothing to draw.";
         paragraph(c, (8, b.y + 5, 60), floor, text, p.dim);
@@ -147,6 +155,7 @@ fn trend(c: &mut Canvas, app: &App, a: &AppliedFix, b: Rect) {
         FixResult::TooEarly => {
             "There are not enough sessions since the fix to compare. The result shows after 10."
         }
+        FixResult::NotMeasured => "Run another retro to see whether it still finds this.",
         FixResult::Lower => {
             "Sessions after the fix do this less often. Other changes in the same weeks may have \
              helped too."

@@ -87,12 +87,30 @@ fn left_hints(app: &App) -> Vec<Hint> {
             keys.push(("esc", "cancel", esc));
             return keys;
         }
+        Some(Modal::Retro) => {
+            return match &app.retro {
+                Some(asked) if asked.running() => vec![("esc", "stop", esc)],
+                _ => vec![
+                    ("←→", "runner", None),
+                    ("enter", "run", enter),
+                    ("esc", "cancel", esc),
+                ],
+            }
+        }
+        Some(Modal::Report(_)) => {
+            return vec![
+                ("↑↓", "format", None),
+                ("enter", "write", enter),
+                ("esc", "cancel", esc),
+            ]
+        }
         None => {}
     }
     // What `a` or `u` does to the selected fix; nothing when aioptim can't write it.
     let act: Option<Hint> = app.selected_fix().and_then(|f| {
         Some(match f.fix.kind {
-            _ if !f.is_open() => ("u", "undo", key('u')),
+            _ if f.is_applied() => ("u", "undo", key('u')),
+            _ if f.is_dismissed() => return None,
             FixKind::Habit => ("a", "mark done", key('a')),
             _ if super::can_apply(f) => ("a", "apply", key('a')),
             _ => return None,
@@ -107,7 +125,7 @@ fn left_hints(app: &App) -> Vec<Hint> {
             keys.push(("c", "copy", key('c')));
             keys.push(("f", "filter", key('f')));
             keys.push(("o", "sort", key('o')));
-            // Ticket 06: `r` retro.
+            keys.push(("r", "retro", key('r')));
             keys
         }
         View::Finding => {
@@ -124,8 +142,7 @@ fn left_hints(app: &App) -> Vec<Hint> {
             } else {
                 "dollars off"
             };
-            // Ticket 06: `x` report.
-            vec![("$", dollars, key('$')), view]
+            vec![("$", dollars, key('$')), view, ("x", "report", key('x'))]
         }
         View::Sessions => vec![mv, ("enter", "open its top fix", enter), view],
         View::Proof if app.applied.is_empty() => vec![view],
@@ -198,7 +215,11 @@ pub(super) fn status(c: &mut Canvas, app: &App) {
         x += c.text(x, y, what, p.dim, bg, false) + 3;
     }
     let long = "secrets hidden · offline · session stores are never changed";
-    let promise = if x + width(long) < cols - 4 {
+    // Not offline while a retro runs.
+    let running = app.retro.as_ref().is_some_and(|a| a.running());
+    let promise = if running {
+        "secrets hidden · a retro is running"
+    } else if x + width(long) < cols - 4 {
         long
     } else {
         "secrets hidden · offline"

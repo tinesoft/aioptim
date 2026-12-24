@@ -22,12 +22,15 @@ use crate::{Env, Result};
 
 mod describe;
 mod measure;
+mod retro;
 mod sessions;
 mod setup_rules;
 mod spend;
 
 use describe::{describe, fix, stronger};
 pub use measure::{AppliedFix, FixResult};
+pub(crate) use retro::{estimate_retro, finish_retro, last_retro, prepare_retro};
+pub use retro::{is_retro_folder, Retro, RetroEstimate, RetroRequest, Verdict, RETRO_FOLDER};
 pub(crate) use sessions::sessions;
 pub use sessions::{Activity, SessionReport};
 pub(crate) use spend::spend;
@@ -117,11 +120,18 @@ pub struct Finding {
     /// The rule can't be sure; `possible` says why.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub possible: Option<&'static str>,
+    /// The same, also when a retro has confirmed it since.
+    #[serde(skip)]
+    pub(crate) doubt: Option<&'static str>,
     pub sessions: u32,
     pub harnesses: Vec<HarnessId>,
     pub impact: Impact,
     pub saving: Saving,
     pub fix: Fix,
+    /// What the last retro of the project said about it. A confirmed finding isn't `possible` any
+    /// more, and a dismissed one isn't open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retro: Option<Verdict>,
     /// The last fix applied for it. When that one failed, `fix` is what to try next.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied: Option<AppliedFix>,
@@ -129,9 +139,33 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// Whether there is still something to do: no fix was applied, or the last one failed.
+    /// Whether there is still something to do: no fix was applied, or the last one failed, and the
+    /// retro didn't dismiss it.
     pub fn is_open(&self) -> bool {
-        self.applied.as_ref().is_none_or(AppliedFix::failed)
+        !self.is_applied() && !self.is_dismissed()
+    }
+
+    /// Whether its fix is applied, and didn't fail.
+    pub fn is_applied(&self) -> bool {
+        self.applied.as_ref().is_some_and(|a| !a.failed())
+    }
+
+    pub fn is_dismissed(&self) -> bool {
+        matches!(self.retro, Some(Verdict::Dismissed { .. }))
+    }
+
+    /// The same finding without the titles of its sessions and what it quotes from them.
+    pub fn without_excerpts(mut self) -> Finding {
+        let (title, why) = describe::without_quotes(self.rule, &self.title, &self.why);
+        if let Some(brief) = &mut self.fix.brief {
+            *brief = brief.replace(&self.title, &title).replace(&self.why, &why);
+        }
+        (self.title, self.why) = (title, why);
+        self.applied = self.applied.map(AppliedFix::without_excerpts);
+        for e in &mut self.evidence {
+            e.title = None;
+        }
+        self
     }
 }
 
@@ -425,6 +459,7 @@ impl<'a> Scope<'a> {
             };
             found.push(self.finding(rule, &hit.subject, said, &seen, evidence));
         }
+        self.add_retro(&mut found, reader)?;
         found.retain(|f| !self.config.ignored.contains(&f.id));
         found.retain_mut(|f| self.pays(f));
         for f in &mut found {
@@ -549,6 +584,7 @@ impl<'a> Scope<'a> {
         let fix = next.unwrap_or(said.fix);
         Finding {
             id,
+            retro: None,
             applied,
             rule,
             group: rule.group(),
@@ -558,6 +594,7 @@ impl<'a> Scope<'a> {
             title: said.title,
             why: said.why,
             possible: said.possible,
+            doubt: said.possible,
             sessions: roots(seen),
             harnesses: harnesses(seen.iter().map(|s| s.row)),
             impact: Impact::Unknown,

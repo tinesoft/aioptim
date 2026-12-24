@@ -17,7 +17,9 @@ impl App {
             return;
         };
         let f = Box::new(f.clone());
-        if !f.is_open() {
+        if f.is_dismissed() && !f.is_applied() {
+            self.say("dismissed by the retro · nothing to apply", Tone::Info);
+        } else if !f.is_open() {
             self.say("already applied · u to undo", Tone::Info);
         } else if f.fix.kind == FixKind::Habit {
             self.act(Act::MarkDone(f, self.now()));

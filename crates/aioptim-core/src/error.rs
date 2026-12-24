@@ -14,6 +14,8 @@ pub enum Error {
     Changed(String),
     /// The fix can't be applied or undone, and why.
     Fix(String),
+    /// The retro can't be prepared, or its answer can't be used, and why.
+    Retro(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -26,7 +28,7 @@ impl fmt::Display for Error {
             Error::Prices(e) => write!(f, "prices: {e}"),
             Error::Config(e) => write!(f, "config.toml: {e}"),
             Error::Changed(file) => write!(f, "{file} has changed since; nothing was written"),
-            Error::Fix(why) => write!(f, "{why}"),
+            Error::Fix(why) | Error::Retro(why) => write!(f, "{why}"),
         }
     }
 }

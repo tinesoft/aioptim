@@ -2,16 +2,21 @@
 //! argument.
 
 use std::io::{self, BufRead, IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 
-use aioptim_core::{Aioptim, Env, Error, Filter, Finding, FixKind, HarnessId, Prices, Progress};
+use aioptim_core::{
+    Aioptim, Env, Error, Filter, Finding, FixKind, HarnessId, Prices, Progress, ProjectReport,
+};
 use chrono::{DateTime, Duration, Utc};
 use clap::{Args, Parser, Subcommand};
 
 pub mod app;
 mod clipboard;
 mod download;
+pub mod report;
+pub mod runner;
 mod style;
 mod text;
 pub mod theme;
@@ -50,6 +55,28 @@ enum Command {
     Undo {
         /// The id of the applied fix; without it, all are listed
         fix: Option<String>,
+    },
+    /// Have a model judge what the rules can't, after showing what is sent and what it costs
+    Retro {
+        /// The project's folder, such as `.`
+        project: PathBuf,
+        /// What runs it: `claude`, `codex` or `opencode` [default: asks when there are several]
+        #[arg(long, value_name = "HARNESS", value_parser = runner)]
+        with: Option<HarnessId>,
+    },
+    /// Write a report on a project in this folder, without session titles and excerpts
+    Report {
+        /// The project's folder, such as `.`
+        #[arg(required_unless_present = "global", conflicts_with = "global")]
+        project: Option<PathBuf>,
+        /// About your global setup instead
+        #[arg(long)]
+        global: bool,
+        #[arg(long, value_enum, default_value = "html")]
+        format: report::Format,
+        /// Add session titles and excerpts
+        #[arg(long)]
+        evidence: bool,
     },
     /// List every harness, its sessions and what they let aioptim find
     Sources {
@@ -105,6 +132,15 @@ fn harness(code: &str) -> Result<HarnessId, String> {
         let known: Vec<_> = HarnessId::all().iter().map(|h| h.code).collect();
         format!("unknown harness; use one of {}", known.join(", "))
     })
+}
+
+fn runner(name: &str) -> Result<HarnessId, String> {
+    match name {
+        "claude" | "cla" => Ok(HarnessId::Cla),
+        "codex" | "cdx" => Ok(HarnessId::Cdx),
+        "opencode" | "opc" => Ok(HarnessId::Opc),
+        _ => Err("use claude, codex or opencode".to_owned()),
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -168,6 +204,22 @@ fn run_command(command: Command, env: Env) -> Outcome {
         Command::Undo { fix: None } => applied(env),
         Command::Undo { fix: Some(fix) } => asking("undo")
             .and_then(|()| undo(env, &fix, &mut io::stdin().lock(), &mut io::stdout())),
+        Command::Retro { project, with } => asking("retro").and_then(|()| {
+            retro(
+                env,
+                &project,
+                with,
+                Utc::now(),
+                &mut io::stdin().lock(),
+                &mut io::stdout(),
+            )
+        }),
+        Command::Report {
+            project,
+            format,
+            evidence,
+            ..
+        } => write_report(env, project.as_deref(), format, evidence, Utc::now()),
         Command::Sources { json } => sources(env, json),
         Command::Prices { action: None } => show_prices(&env),
         Command::Prices {
@@ -228,15 +280,50 @@ fn scanned(env: Env) -> Result<Aioptim, Box<dyn std::error::Error>> {
     Ok(core)
 }
 
-fn findings(env: Env, args: &FindingsArgs, now: DateTime<Utc>) -> Outcome {
-    let project = match &args.project {
-        Some(p) => {
-            let p = std::path::absolute(env.cwd().join(p))?;
-            // `absolute` keeps a trailing `.`; components drop it.
-            Some(p.components().collect::<PathBuf>())
+fn absolute(env: &Env, path: &Path) -> io::Result<PathBuf> {
+    let path = std::path::absolute(env.cwd().join(path))?;
+    // `absolute` keeps a trailing `.`; components drop it.
+    Ok(path.components().collect())
+}
+
+/// The sessions that `aioptim findings` looks at by itself, for one project.
+fn of_project(core: &Aioptim, project: PathBuf, now: DateTime<Utc>) -> Filter {
+    let config = core.config();
+    Filter {
+        since: config.since_days.map(|n| now - Duration::days(n.into())),
+        project: Some(project),
+        min_sessions: config.min_sessions,
+        ..Filter::default()
+    }
+}
+
+/// The project that `filter` names, among those it finds.
+fn one_project(
+    core: &Aioptim,
+    filter: &Filter,
+) -> Result<ProjectReport, Box<dyn std::error::Error>> {
+    let mut found = core.findings(filter)?.projects;
+    let wanted = filter.project.as_deref();
+    let exact = found
+        .iter()
+        .position(|p| Some(Path::new(&p.path)) == wanted);
+    match (exact, found.len()) {
+        (Some(n), _) => Ok(found.swap_remove(n)),
+        (None, 1) => Ok(found.remove(0)),
+        (None, 0) => Err("no sessions found for this project".into()),
+        _ => {
+            let names: Vec<_> = found
+                .iter()
+                .map(|p| core.env().tilde(Path::new(&p.path)))
+                .collect();
+            Err(format!("there are several projects in it: {}", names.join(", ")).into())
         }
-        None => None,
-    };
+    }
+}
+
+fn findings(env: Env, args: &FindingsArgs, now: DateTime<Utc>) -> Outcome {
+    let project = args.project.as_deref();
+    let project = project.map(|p| absolute(&env, p)).transpose()?;
     let core = scanned(env)?;
     let config = core.config();
     let days = match args.since {
@@ -369,6 +456,106 @@ pub fn undo(env: Env, id: &str, input: &mut dyn BufRead, output: &mut dyn Write)
             Err(e) => return Err(e.into()),
         }
     }
+}
+
+/// Shows what a retro sends and what it costs, asks, and runs it. Nothing is sent without a yes.
+pub fn retro(
+    env: Env,
+    project: &Path,
+    with: Option<HarnessId>,
+    now: DateTime<Utc>,
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+) -> Outcome {
+    let style = Style::detect(&env);
+    let project = absolute(&env, project)?;
+    let core = scanned(env)?;
+    let filter = of_project(&core, project, now);
+    let project = one_project(&core, &filter)?;
+    let Some(harness) = choose(&core, with, input, output)? else {
+        return Ok(());
+    };
+    let request = core.prepare_retro(&project, &filter)?;
+    let estimate = core.estimate_retro(&request, harness)?;
+    text::retro(output, &request, &estimate, harness, core.env(), style)?;
+    if !yes(input, output, "Send this and run it?")? {
+        writeln!(output, "Nothing sent.")?;
+        return Ok(());
+    }
+    writeln!(output, "Running in {}…", harness.info().name)?;
+    let model = estimate.model.as_deref();
+    let answer = runner::run(
+        core.env(),
+        harness,
+        &request,
+        model,
+        &AtomicBool::new(false),
+    )?;
+    let done = core.finish_retro(&request, harness, &answer, now)?;
+    text::retro_done(output, &done, core.env(), style)?;
+    Ok(())
+}
+
+/// The harness that runs the retro. `None` when the user names none of them.
+fn choose(
+    core: &Aioptim,
+    with: Option<HarnessId>,
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+) -> Result<Option<HarnessId>, Box<dyn std::error::Error>> {
+    if let Some(harness) = with.or(core.config().retro_with) {
+        return Ok(Some(harness));
+    }
+    let installed = runner::installed(core.env());
+    match installed.as_slice() {
+        [] => Err("a retro needs Claude Code, Codex CLI or opencode on the PATH".into()),
+        [only] => Ok(Some(*only)),
+        several => {
+            let names: Vec<_> = several.iter().map(|h| h.info().name).collect();
+            writeln!(output, "A retro can run with {}.", names.join(", "))?;
+            for harness in several {
+                let name = harness.info().name;
+                if yes(input, output, &format!("Use {name}?"))? {
+                    return Ok(Some(*harness));
+                }
+            }
+            writeln!(output, "Nothing sent.")?;
+            Ok(None)
+        }
+    }
+}
+
+/// Writes a report on a project, or on the user's global setup.
+fn write_report(
+    env: Env,
+    project: Option<&Path>,
+    format: report::Format,
+    evidence: bool,
+    now: DateTime<Utc>,
+) -> Outcome {
+    let path = project.map(|p| absolute(&env, p)).transpose()?;
+    let core = scanned(env)?;
+    let project = match path {
+        Some(path) => one_project(&core, &of_project(&core, path, now))?,
+        None => {
+            let filter = Filter {
+                project: None,
+                ..of_project(&core, PathBuf::new(), now)
+            };
+            core.findings(&filter)?.global.ok_or("no sessions found")?
+        }
+    };
+    let contents = report::Contents {
+        project: &project,
+        global: project.path.is_empty(),
+        applied: &core.applied()?,
+        since_days: core.config().since_days,
+        now,
+        evidence,
+    };
+    let path = report::write(core.env(), format, &contents)?;
+    println!("Wrote {}", core.env().tilde(&path));
+    Ok(())
 }
 
 fn applied(env: Env) -> Outcome {

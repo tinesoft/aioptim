@@ -57,6 +57,8 @@ pub struct Config {
     pub theme: ThemeMode,
     pub accent: Accent,
     pub open_on: OpenOn,
+    /// `retro_with`: the code of the harness that runs a retro; `None` asks each time.
+    pub retro_with: Option<HarnessId>,
     /// What couldn't be read, to show the user.
     pub problems: Vec<String>,
 }
@@ -72,6 +74,7 @@ impl Default for Config {
             theme: ThemeMode::default(),
             accent: Accent::default(),
             open_on: OpenOn::default(),
+            retro_with: None,
             problems: vec![],
         }
     }
@@ -153,6 +156,14 @@ impl Config {
                 None => bad("open_on", "\"fixes\", \"spend\" or \"sessions\""),
             }
         }
+        if let Some(value) = table.get("retro_with") {
+            let runners = [HarnessId::Cla, HarnessId::Cdx, HarnessId::Opc];
+            let harness = value.as_str().and_then(HarnessId::from_code);
+            match harness.filter(|h| runners.contains(h)) {
+                Some(h) => config.retro_with = Some(h),
+                None => bad("retro_with", "\"cla\", \"cdx\" or \"opc\""),
+            }
+        }
         if let Some(prices) = table.get("prices").and_then(Value::as_table) {
             for (model, value) in prices {
                 match value.clone().try_into::<Price>() {
@@ -224,6 +235,15 @@ impl Config {
         }
         if self.open_on != old.open_on {
             set("open_on", value(self.open_on.name()));
+        }
+        if let Some(harness) = self
+            .retro_with
+            .filter(|_| self.retro_with != old.retro_with)
+        {
+            set("retro_with", value(harness.code()));
+        }
+        if self.retro_with.is_none() && old.retro_with.is_some() {
+            doc.remove("retro_with");
         }
         let new = doc.to_string();
         if new == text {

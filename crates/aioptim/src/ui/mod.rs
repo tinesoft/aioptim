@@ -19,7 +19,7 @@ mod splash;
 
 use std::cell::Cell;
 
-use aioptim_core::{Finding, FixKind, Group, Impact, RuleId};
+use aioptim_core::{Finding, FixKind, Group, Impact, RuleId, Verdict};
 use chrono::{DateTime, Local, Utc};
 use ratatui::style::Color;
 use ratatui::Frame;
@@ -87,6 +87,17 @@ fn impact(impact: Impact, p: &Palette) -> (&'static str, &'static str, Color) {
         Impact::Medium => ("■", "med", p.warn),
         Impact::Low => ("▪", "low", p.dim),
         Impact::Unknown => ("·", "n/a", p.faint),
+    }
+}
+
+/// What a finding's rule isn't sure of, or what the retro said about it.
+fn doubt(f: &Finding, p: &Palette) -> (&'static str, Color) {
+    match f.retro {
+        Some(Verdict::Found) => (" · from the retro", p.info),
+        Some(Verdict::Confirmed { .. }) => (" · confirmed by the retro", p.info),
+        Some(Verdict::Dismissed { .. }) => (" · dismissed by the retro", p.dim),
+        None if f.possible.is_some() => (" · possible", p.warn),
+        None => ("", p.dim),
     }
 }
 

@@ -595,3 +595,34 @@ fn quitting_asks_first() {
     t.press("q");
     assert_eq!(t.press("q"), Control::Quit);
 }
+
+#[test]
+fn a_report_is_written_in_the_format_picked() {
+    let home = Home::re_reading();
+    let mut t = Tui::open(&home);
+    t.press("x");
+    t.expect(&[
+        "Export a report",
+        "aioptim report ~/code/shop --format html",
+    ]);
+    t.press("down");
+    t.expect(&["--format md"]);
+    t.click("JSON");
+    t.expect(&["--format json"]);
+    t.press("enter");
+    t.expect(&["wrote aioptim-shop.json"]);
+    assert!(home.read("aioptim-shop.json").contains(RE_READ));
+}
+
+#[test]
+fn the_harness_that_runs_a_retro_is_a_setting() {
+    let home = Home::re_reading();
+    let mut t = Tui::open(&home);
+    t.press("s");
+    t.click("Codex CLI");
+    assert!(home
+        .read(".aioptim/config.toml")
+        .contains("retro_with = \"cdx\""));
+    t.click("ask each time");
+    assert!(!home.read(".aioptim/config.toml").contains("retro_with"));
+}

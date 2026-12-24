@@ -1,5 +1,6 @@
-//! aioptim uses the network only for `aioptim prices update`, after a yes. Every other command
-//! runs, and succeeds, in a network namespace that has no network at all, not even loopback.
+//! aioptim uses the network only for `aioptim prices update` and `aioptim retro`, after a yes. Every
+//! other command runs, and succeeds, in a network namespace that has no network at all, not even
+//! loopback.
 //!
 //! Where unprivileged namespaces are blocked (Ubuntu's AppArmor restriction), the test skips,
 //! except on CI (`CI` set), where it fails: CI must run it (`.github/workflows/ci.yml` lifts the
@@ -14,7 +15,7 @@ use std::process::Command;
 use common::Machine;
 
 #[test]
-fn every_command_but_the_price_update_runs_without_a_network() {
+fn every_command_that_asks_nothing_runs_without_a_network() {
     let works = Command::new("unshare")
         .args(["-rn", "true"])
         .output()
@@ -32,6 +33,7 @@ fn every_command_but_the_price_update_runs_without_a_network() {
         &["--since", "all"][..],
         &["findings", "--json"],
         &["sources"],
+        &["report", ".", "--evidence"],
         &["prices"],
         &["--help"],
         &["--version"],
