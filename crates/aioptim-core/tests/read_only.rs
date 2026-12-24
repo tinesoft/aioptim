@@ -14,6 +14,7 @@ use common::copilot_vscode;
 use common::cursor::{self, Composer};
 use common::droid;
 use common::goose::{self, Recipe};
+use common::grok;
 use common::kiro;
 use common::opencode::{database, open, root, Chat};
 use common::qwen;
@@ -171,6 +172,13 @@ fn stores_and_projects_stay_untouched() {
     }
     chat.say().save(home);
     row.say().save(&kiro::database(home));
+    for n in [1, 2] {
+        let mut chat = grok::Chat::new(n, &m.project());
+        for _ in 0..3 {
+            chat.read(json!({"target_file": "q.rs"}), &output(5000));
+        }
+        chat.say().end(grok::MODEL).save(home);
+    }
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -195,6 +203,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Cur,
             HarnessId::Cpv,
             HarnessId::Cpc,
+            HarnessId::Grk,
             HarnessId::Vib,
             HarnessId::Kir,
             HarnessId::Agy,

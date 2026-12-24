@@ -325,6 +325,7 @@ fn sources_list_every_harness() {
             "Cursor",
             "Copilot VS Code",
             "Copilot CLI",
+            "Grok Build",
             "Vibe",
             "Kiro",
             "Antigravity",

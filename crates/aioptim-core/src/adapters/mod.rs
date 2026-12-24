@@ -23,6 +23,7 @@ mod cursor;
 mod events;
 mod factory_droid;
 mod goose;
+mod grok_build;
 mod kilo_code;
 mod kiro;
 mod opencode;
@@ -183,6 +184,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &copilot_cli::CopilotCli,
     &antigravity::Antigravity,
     &kiro::Kiro,
+    &grok_build::GrokBuild,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

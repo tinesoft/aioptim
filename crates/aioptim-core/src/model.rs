@@ -62,7 +62,7 @@ harnesses! {
     Cur "cur" "Cursor" Tokens,
     Cpv "cpv" "Copilot VS Code" Tokens,
     Cpc "cpc" "Copilot CLI" Tokens,
-    Grk "grk" "Grok Build" Behaviour,
+    Grk "grk" "Grok Build" Tokens,
     Vib "vib" "Vibe" Tokens,
     Kir "kir" "Kiro" Behaviour,
     Agy "agy" "Antigravity" Tokens,

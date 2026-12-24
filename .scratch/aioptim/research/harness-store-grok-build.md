@@ -272,3 +272,38 @@ Sources are silent on:
 - Windows encoding of `C:\…` folder names (by code it is URL-encoded, e.g. `C%3A%5C…`, but this is
   untested upstream: "Windows builds are best-effort" [S1]);
 - whether `updates.jsonl` carries any schema version.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 22. **Not checked on a real session.** The primary source is the open source,
+[`xai-org/grok-build`](https://github.com/xai-org/grok-build) at `2bdd1d6` (1.0.45), in `crates/codegen/`:
+`xai-grok-shell/src/session/usage_file.rs`, `extensions/notification.rs` and `session/acp_session_impl/`,
+`xai-grok-session-events/src/types.rs`, and `xai-grok-tools/src/types/output.rs`. The second-hand one is
+[`getagentseal/codeburn`](https://github.com/getagentseal/codeburn) (`1abd53d`, `src/providers/grok.ts`), which
+reads sessions up to 1.0.118.
+
+- **Tokens.** Recorded, so Grok Build is in the tokens tier. `usage.json` has `turns[]`, each with `endedAt`,
+  `primaryModelId` and `modelUsage`: for each model `inputTokens` (with the cached ones), `outputTokens` (with the
+  reasoning), `cachedReadTokens` and `cacheCreationTokens`. The same is in `turn_completed` in `updates.jsonl`, for a
+  session without that file. They are per turn, not per call, so findings are weighed with estimates.
+- **Subagents.** A turn's sum has what its subagents used. They have sessions of their own (`session_kind`
+  `subagent` or `subagent_fork`), for which aioptim counts no tokens.
+- **Forks.** A fork copies `updates.jsonl` and `usage.json`. What is not later than its `forked_at` is skipped.
+- **Model names.** `grok-4.7-build` is read as `grok-4.7`, which has a price. That they cost the same is second-hand.
+- **Calls.** `_meta.streamStartMs` in an update is when the response began, so another one is another call.
+- **Tools.** `tool_call` has the name in `title` and the arguments in `rawInput`: `read_file` (`target_file`, `offset`
+  from 1, `limit`), `search_replace` (`file_path`, `old_string`, `new_string`), `run_terminal_command` (`command`,
+  `is_background`), `grep`, `list_dir`, `task`, and `use_tool` with `tool_name` `<server>__<tool>`. An id that starts
+  with `bash-mode-` is a command the user ran.
+- **Results.** `rawOutput` has a `type`. `Bash` has `exit_code`, and `status` stays `completed` when it isn't 0.
+  `ReadFile` has the `total_lines` of the file, and `GrepSearch` a `match_count`.
+- **Times and permission.** In `events.jsonl`: `tool_completed` has `duration_ms` without the wait, and
+  `permission_resolved` has `wait_ms`, but only the tool's name. Grok asks for one tool at a time, so the wait is
+  given to the next tool of that name.
+- **Add-ons.** Not read: a skill used through a slash command is not clearly recorded.
+
+Not read: `agent-host/sessions/` (`usage.json` and `session.sqlite`), which newer versions are said to use for sessions
+in the background, and `logs/unified.jsonl`, which is rotated.
+
+To check on a real session: that version 2 still writes this layout; that a fork's copied records keep their times;
+that the sum of a turn has its subagents' tokens after a resume too; and the names of the tools.
