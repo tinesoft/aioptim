@@ -125,22 +125,42 @@ fn can_apply(f: &Finding) -> bool {
     f.is_open() && !f.fix.edits.is_empty()
 }
 
-/// One line of a diff, `w` cells wide. A changed one has its own background.
-fn diff_line(c: &mut Canvas, r: (i32, i32, i32), sign: char, line: &str) {
+/// A row of a diff: a line, or a piece of one that is too long.
+struct DiffRow {
+    sign: char,
+    /// The sign shows on the first row of a line.
+    first: bool,
+    text: String,
+}
+
+/// A line of a diff as the rows it takes, `w` cells wide with the sign.
+fn diff_rows(sign: char, line: &str, w: i32) -> Vec<DiffRow> {
+    let line = line.replace('\t', "  ");
+    let pieces = canvas::pieces(&line, w - 4).into_iter().enumerate();
+    pieces
+        .map(|(i, text)| DiffRow {
+            sign,
+            first: i == 0,
+            text,
+        })
+        .collect()
+}
+
+/// Draws a row of a diff, `w` cells wide. A changed one has its own background.
+fn diff_row(c: &mut Canvas, x: i32, y: i32, w: i32, row: &DiffRow) {
     let p = c.p;
-    let (x, y, w) = r;
-    let (fg, bg) = match sign {
-        '+' => (p.good, Some(p.add_bg)),
-        '−' => (p.bad, Some(p.del_bg)),
-        _ => (p.dim, None),
+    let (fg, text, bg) = match row.sign {
+        '+' => (p.good, p.fg, Some(p.add_bg)),
+        '−' => (p.bad, p.fg, Some(p.del_bg)),
+        _ => (p.dim, p.dim, None),
     };
     if let Some(bg) = bg {
         c.fill(Rect::new(x, y, w, 1), bg);
     }
-    c.put(x + 1, y, sign, fg, bg, true);
-    let line = clip(&line.replace('\t', "  "), w - 4);
-    let fg = if bg.is_some() { p.fg } else { p.dim };
-    c.text(x + 3, y, &line, fg, bg, false);
+    if row.first {
+        c.put(x + 1, y, row.sign, fg, bg, true);
+    }
+    c.text(x + 3, y, &row.text, text, bg, false);
 }
 
 /// ` label ` as a button; returns the column of the next one.

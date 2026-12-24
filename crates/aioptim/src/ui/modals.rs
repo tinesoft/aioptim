@@ -4,8 +4,8 @@ use aioptim_core::{DiffLine, FileChange, FileDiff, LaterEdits};
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Color;
 
-use super::canvas::{clip, width, Canvas, Rect};
-use super::{button, diff_line, finding, paragraph};
+use super::canvas::{clip, Canvas, Rect};
+use super::{button, diff_row, diff_rows, finding, paragraph, DiffRow};
 use crate::app::{App, Change, Click, Modal, SCREENS};
 use crate::text::plural;
 
@@ -134,13 +134,14 @@ fn prices(c: &mut Canvas, app: &App) {
 }
 
 /// A line of the full diff: a file's name, or a line of it.
-enum Row<'a> {
+enum Row {
     Name(String, Color),
-    Line(char, &'a str),
+    Line(DiffRow),
     Blank,
 }
 
-fn rows<'a>(files: &'a [FileDiff], c: &Canvas) -> Vec<Row<'a>> {
+/// Nothing of a line is cut: this is what the user says yes to.
+fn rows(files: &[FileDiff], w: i32, c: &Canvas) -> Vec<Row> {
     let p = c.p;
     let mut out = vec![];
     for file in files {
@@ -156,12 +157,13 @@ fn rows<'a>(files: &'a [FileDiff], c: &Canvas) -> Vec<Row<'a>> {
             };
             out.push(Row::Name(format!("{}{how}", file.name), p.fg));
         }
-        out.extend(file.lines.iter().map(|line| match line {
-            DiffLine::Same(line) => Row::Line(' ', line),
-            DiffLine::Add(line) => Row::Line('+', line),
-            DiffLine::Remove(line) => Row::Line('−', line),
-            DiffLine::Skip => Row::Line('⋯', ""),
-        }));
+        let lines = file.lines.iter().flat_map(|line| match line {
+            DiffLine::Same(line) => diff_rows(' ', line, w),
+            DiffLine::Add(line) => diff_rows('+', line, w),
+            DiffLine::Remove(line) => diff_rows('−', line, w),
+            DiffLine::Skip => diff_rows('⋯', "", w),
+        });
+        out.extend(lines.map(Row::Line));
     }
     out
 }
@@ -177,7 +179,8 @@ fn confirm(c: &mut Canvas, app: &App, change: &Change) {
         Change::Undo(p) => ("Undo this fix?", &p.title, "enter undo"),
     };
     let p = c.p;
-    let lines = rows(files, c);
+    let (width, side) = (92, 4);
+    let lines = rows(files, width - 2 * side, c);
     let writes = match files.as_slice() {
         [] => "nothing".to_owned(),
         files => plural(files.len() as u32, "file"),
@@ -216,8 +219,8 @@ fn confirm(c: &mut Canvas, app: &App, change: &Change) {
     let around = 12 + facts.len() as i32;
     let most = c.rows() - 5;
     let h = (around + lines.len() as i32).clamp(24.min(most), most);
-    let b = open(c, 92, h, question);
-    let (x, w) = (b.x + 4, b.w - 8);
+    let b = open(c, width, h, question);
+    let (x, w) = (b.x + side, b.w - 2 * side);
     c.text(x, b.y + 2, &clip(title, w), p.fg, None, true);
     let target = match files.as_slice() {
         [] => "a habit, or files that are back as they were".to_owned(),
@@ -242,7 +245,7 @@ fn confirm(c: &mut Canvas, app: &App, change: &Change) {
             Row::Name(name, fg) => {
                 c.text(x, y, &clip(name, w), *fg, None, true);
             }
-            Row::Line(sign, line) => diff_line(c, (x, y, w), *sign, line),
+            Row::Line(row) => diff_row(c, x, y, w, row),
             Row::Blank => {}
         }
     }
@@ -255,8 +258,12 @@ fn confirm(c: &mut Canvas, app: &App, change: &Change) {
         c.text(x, y, label, p.dim, None, false);
         c.text(x + 22, y, &clip(&text, w - 22), fg, None, false);
     }
-    let note = "If a file changes before you confirm, this stops and writes nothing.";
-    debug_assert!(width(note) <= w);
+    let note = match change {
+        Change::Apply(_) => {
+            "If the file changes before you confirm, this stops and shows a new diff."
+        }
+        Change::Undo(_) => "If the file changes before you confirm, this stops and writes nothing.",
+    };
     c.text(x, b.bottom() - 4, note, p.dim, None, false);
     let mut next = button(c, x, b.bottom() - 2, yes, true, ENTER);
     if matches!(change, Change::Apply(_)) {

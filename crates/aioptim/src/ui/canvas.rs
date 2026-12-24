@@ -89,6 +89,28 @@ pub fn wrap(s: &str, w: i32) -> Vec<String> {
     out
 }
 
+/// `s` in pieces of at most `w` cells, cut after a space where there is one. Nothing is left
+/// out: this is for text to agree to.
+pub fn pieces(s: &str, w: i32) -> Vec<String> {
+    let mut out = vec![];
+    let mut line = String::new();
+    for c in s.chars() {
+        if !line.is_empty() && width(&line) + c.width().unwrap_or(0) as i32 > w {
+            // An indent isn't a place to cut.
+            let words = line.trim_start().len();
+            let cut = line.rfind(' ').map(|at| at + 1);
+            let cut = cut
+                .filter(|at| *at > line.len() - words)
+                .unwrap_or(line.len());
+            let rest = line.split_off(cut);
+            out.push(std::mem::replace(&mut line, rest));
+        }
+        line.push(c);
+    }
+    out.push(line);
+    out
+}
+
 impl<'a> Canvas<'a> {
     pub fn new(buf: &'a mut Buffer, p: Palette) -> Self {
         Canvas {

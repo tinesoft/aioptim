@@ -455,6 +455,22 @@ fn a_long_diff_scrolls() {
 }
 
 #[test]
+fn a_long_line_is_shown_whole_before_it_is_written() {
+    let home = Home::re_reading();
+    let words: String = (0..60).map(|n| format!("word{n} ")).collect();
+    home.write("code/shop/lib/moved.rs", "");
+    home.write(
+        "code/shop/CLAUDE.md",
+        &format!("See `src/moved.rs` {words}end.\n"),
+    );
+    let mut t = Tui::open(&home);
+    t.click("does not exist");
+    t.press("a");
+    t.settle();
+    t.expect(&["Apply this fix?", "end."]);
+}
+
+#[test]
 fn a_fix_that_did_not_help_leads_to_a_stronger_one() {
     let mut t = Tui::open(&Home::failed_fix());
     t.press("4");

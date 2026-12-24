@@ -5,8 +5,9 @@ It reads the AI coding sessions stored on your machine, and only reads them.
 
 ```sh
 cargo install aioptim
-aioptim            # what to change, in every project
-aioptim sources    # what it can read
+aioptim             # what to change, in the terminal UI
+aioptim findings    # the same, as text
+aioptim sources     # what it can read
 ```
 
 See the [project README](https://github.com/tinesoft/aioptim#readme) for the rules, the options and

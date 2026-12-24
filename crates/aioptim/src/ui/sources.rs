@@ -12,16 +12,15 @@ fn records(h: HarnessId) -> &'static str {
     match h {
         Cla | Cdx | Opc => "tokens · cache · errors · timing",
         Kil | Qwn | Gse | Cln => "tokens · errors",
-        Fdr => "tokens per session · errors",
+        Fdr | Zed => "tokens per session · errors",
         Cnt => "tokens (CLI only) · no message times",
         Cur => "tokens (editor only)",
         Cpv => "tokens · timing · exit codes",
         Cpc => "exit codes · timing",
         Grk => "exit codes · usage file unverified",
-        Vib => "errors · tool timing",
+        Vib => "tokens per session · errors · tool timing",
         Kir => "tool calls · usage unverified",
         Agy => "tool calls · step status",
-        Zed => "tool calls · errors",
         Dvn => "tool calls",
         Aid => "chat text only",
     }

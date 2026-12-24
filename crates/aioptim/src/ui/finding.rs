@@ -4,7 +4,7 @@ use aioptim_core::{Finding, FixKind};
 use ratatui::crossterm::event::KeyCode;
 
 use super::canvas::{clip, width, Canvas, Rect};
-use super::{button, can_apply, category, day, diff_line, fixes, impact, paragraph, rule};
+use super::{button, can_apply, category, day, diff_row, fixes, impact, paragraph, rule};
 use crate::app::{App, Click};
 use crate::text::{dollars, plural, time, tokens};
 
@@ -38,14 +38,17 @@ fn summary(c: &mut Canvas, app: &App, f: &Finding) {
     let title = clip(&f.title, right - 8 - n);
     c.text(6, 3, &title, p.fg, panel, true);
 
-    let mut saved = match f.saving.tokens {
-        Some(t) => format!("{} tokens", tokens(t)),
-        None => "no token estimate".to_owned(),
-    };
-    if f.saving.ms > 0 {
-        saved.push_str(&format!(" · {}", time(f.saving.ms)));
+    let mut saved = vec![];
+    match f.saving.tokens {
+        // The time says it.
+        Some(0) if f.saving.ms > 0 => {}
+        Some(t) => saved.push(format!("{} tokens", tokens(t))),
+        None => saved.push("no token estimate".to_owned()),
     }
-    let saved = format!("{saved} {}", app.window());
+    if f.saving.ms > 0 {
+        saved.push(time(f.saving.ms));
+    }
+    let saved = format!("{} {}", saved.join(" · "), app.window());
     let n = c.rt(right, 4, &saved, p.dim, panel, false);
     let (glyph, _, fg) = category(f.group, &p);
     let what = format!("{glyph} {}", rule(f.rule));
@@ -148,6 +151,7 @@ fn estimate(c: &mut Canvas, app: &App, f: &Finding, b: Rect) {
     y += 1;
     let (label, value, on) = match (app.dollars, saving.usd) {
         (false, _) => ("Dollars hidden", String::new(), false),
+        (true, Some(usd)) if usd < 0.005 => ("At API prices", "under $0.01".to_owned(), false),
         (true, Some(usd)) => ("At API prices", format!("about {}", dollars(usd)), true),
         // Paid by subscription, or no known price.
         (true, None) => ("At API prices", unknown(), false),
@@ -185,12 +189,12 @@ fn fix(c: &mut Canvas, f: &Finding, b: Rect) {
     if !fix.diff.is_empty() {
         // What follows the diff takes up to six lines.
         let room = (last - y - 6).max(1) as usize;
-        for line in fix.diff.iter().take(room) {
-            let (sign, line) = fixes::change(line);
-            diff_line(c, (x, y, w), sign, line);
+        let rows = fixes::changes(&fix.diff, w);
+        for row in rows.iter().take(room) {
+            diff_row(c, x, y, w, row);
             y += 1;
         }
-        let more = fix.diff.len().saturating_sub(room);
+        let more = rows.len().saturating_sub(room);
         if more > 0 {
             let text = format!("and {}", plural(more as u32, "more line"));
             c.text(x, y, &text, p.dim, None, false);

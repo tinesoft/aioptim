@@ -4,8 +4,8 @@ use aioptim_core::{FixKind, LineChange};
 use ratatui::crossterm::event::KeyCode;
 
 use super::canvas::{clip, width, Canvas, Rect};
-use super::{category, diff_line, impact, kind, paragraph, percent, position, rule};
-use super::{scrolled, strip};
+use super::{category, diff_row, diff_rows, impact, kind, paragraph, percent, position, rule};
+use super::{scrolled, strip, DiffRow};
 use crate::app::{App, Click, Pane, CATEGORIES};
 use crate::text::{plural, time};
 
@@ -191,12 +191,13 @@ fn fixes(c: &mut Canvas, app: &App, b: Rect) {
     position(c, b, top, room, list.len());
 }
 
-/// The sign and the text of a changed line.
-pub(super) fn change(change: &LineChange) -> (char, &str) {
-    match change {
-        LineChange::Add(line) => ('+', line),
-        LineChange::Remove(line) => ('−', line),
-    }
+/// The rows of a fix, `w` cells wide.
+pub(super) fn changes(diff: &[LineChange], w: i32) -> Vec<DiffRow> {
+    let rows = diff.iter().flat_map(|change| match change {
+        LineChange::Add(line) => diff_rows('+', line, w),
+        LineChange::Remove(line) => diff_rows('−', line, w),
+    });
+    rows.collect()
 }
 
 fn preview(c: &mut Canvas, app: &App, b: Rect) {
@@ -209,9 +210,8 @@ fn preview(c: &mut Canvas, app: &App, b: Rect) {
     if f.fix.diff.is_empty() {
         paragraph(c, (x, y, w), last, &f.fix.text, p.dim);
     }
-    for (line, y) in f.fix.diff.iter().take(5).zip(y..=last) {
-        let (sign, line) = change(line);
-        diff_line(c, (x, y, w), sign, line);
+    for (row, y) in changes(&f.fix.diff, w).iter().take(5).zip(y..=last) {
+        diff_row(c, x, y, w, row);
     }
     let y = b.bottom() - 1;
     c.text(x, y, "enter", p.accent, None, true);
