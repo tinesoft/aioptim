@@ -227,7 +227,7 @@ The tier says which findings a harness can support. It comes from the fields not
 | Tokens | Kilo Code, Qwen Code, goose, Factory Droid, Cline, Continue, Cursor, Copilot VS Code, Vibe, Zed | All that the recorded fields allow, with gaps shown |
 | Behaviour | Copilot CLI, Grok Build, Kiro, Antigravity, Devin, Aider | Wandering, steering and corrections, without token savings |
 
-- **Partial token data:** Continue records tokens in its CLI only, Cursor in the editor sessions of older versions only, and Factory Droid, Vibe and Zed per session rather than per call.
+- **Partial token data:** Continue records tokens in its CLI only, Cursor in the editor sessions of older versions only, Copilot VS Code per request with the input of its last call only, and Factory Droid, Vibe and Zed per session rather than per call.
 - **May move up:** Grok Build has a usage file and Kiro has usage records, but their contents are not verified.
 - **Aider** keeps chat text only, so it gets the fewest findings.
 - A harness that changes its format drops to a warning in Sources, and never breaks a scan.

@@ -3,6 +3,7 @@
 
 pub mod cline;
 pub mod continue_dev;
+pub mod copilot_vscode;
 pub mod cursor;
 pub mod droid;
 pub mod goose;

@@ -289,3 +289,33 @@ Neither the docs nor the source provide sample files. To make one:
 - No official documentation describes the chat session file format, its stability, or `chat.useLogSessionStorage`.
   Everything above comes from source code.
 - No real Copilot store was available on this machine to check against.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 18, from the VS Code source at the commit above. **Not checked on a real session.**
+codeburn's [`copilot.ts`](https://github.com/getagentseal/codeburn/blob/main/src/providers/copilot.ts) and its notes
+agree on the token fields and on the shape of the results.
+
+- **What the model saw** is in `requests[].result.metadata`, which Copilot adds (`IResultMetadata` in
+  `extensions/copilot/src/extension/prompt/common/conversation.ts`): `toolCallRounds[]` has one round per call of the
+  model, with `id`, `timestamp` and `toolCalls[]{id, name, arguments}` (JSON in a string), and
+  `toolCallResults{<id>: {content[].value}}` the results: text, or a tree with `text` in its leaves. A request that was
+  stopped has none.
+- **Tokens.** `completionTokens` sums the calls of a request; `promptTokens` is the last call's alone
+  (`_setUsage` in `chatModel.ts`), cached tokens included. `modelTotals[]{model, inputTokens, cachedTokens, outputTokens}`
+  sums all, but "only agent host sessions supply this today" (`chatService.ts`). Cache writes aren't recorded.
+- **Model.** `modelId` is `copilot/<model>`, with dots where Anthropic writes dashes. For `copilot/auto`,
+  `metadata.resolvedModel` names the one that answered.
+- **Tool ids.** A round's id is the shown part's `toolCallId` plus `__vscode…`.
+- **Times.** `startedAt` and `completedAt` on the part, with the wait for the user in between. A command has
+  `terminalCommandState{timestamp, duration, exitCode}`: when it ran. The exit code is -1 when it was stopped.
+- **Refusals.** `isConfirmed.type`: 0 denied, 5 skipped, 4 allowed by the user.
+- **Errors.** `resultError`, `resultDetails.isError`, a result that starts with `ERROR while calling tool:`, or the
+  exit code. `result.errorDetails.isQuotaExceeded` and `isRateLimited` for a limit.
+- **Read ranges.** `startLine` and `endLine`, or `offset` and `limit`. A part of a file starts with
+  ``File: `a.rs`. Lines 1 to 200 (900 lines total):``.
+- **Compaction.** `metadata.summaries[].toolCallRoundId`: a summary replaced everything up to that round. A round with
+  `compaction` had it done by the provider.
+- **Prompts** VS Code sends itself have `isSystemInitiated` or `requestSource`; a clicked button has `confirmation`.
+- **Subagents.** Only the shown parts: the `runSubagent` one has `toolSpecificData{kind: "subagent", agentName, result}`,
+  and what it ran has its id in `subAgentInvocationId`.
