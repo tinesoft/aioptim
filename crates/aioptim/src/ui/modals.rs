@@ -217,10 +217,13 @@ fn retro(c: &mut Canvas, app: &App, asked: &Asked) {
         c.text(value, y, line, p.fg, None, false);
     }
     let harness = asked.harness();
-    let note = "The excerpts go to that tool's provider. It cannot change your files. Rewrites \
-                come back as diffs for you to confirm.";
+    let note = format!(
+        "The excerpts go to {}'s provider. It cannot change your files. Rewrites come \
+         back as diffs for you to confirm.",
+        harness.info().name
+    );
     let last = b.bottom() - 4;
-    let y = paragraph(c, (x, b.y + 17, w), last, note, p.dim);
+    let y = paragraph(c, (x, b.y + 17, w), last, &note, p.dim);
     if let Some(limits) = runner::limits(harness) {
         paragraph(c, (x, y, w), last, limits, p.warn);
     }

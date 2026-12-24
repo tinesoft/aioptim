@@ -222,7 +222,7 @@ fn finding(out: &mut dyn Write, f: &Finding, s: Style) -> io::Result<()> {
     }
     let show = match f.fix.kind {
         FixKind::Habit => "Mark it as done",
-        _ if f.fix.edits.is_empty() => "Copy the task for your coding agent",
+        _ if f.fix.edits.is_empty() => "Copy the task for your harness",
         _ => "Show the change, then apply it",
     };
     writeln!(
@@ -291,7 +291,7 @@ pub(crate) fn brief(out: &mut dyn Write, brief: &str, s: Style) -> io::Result<()
     writeln!(
         out,
         "{}\n",
-        s.dim("aioptim can't write this one. Copy this to your coding agent:")
+        s.dim("aioptim can't write this one. Copy this to your harness:")
     )?;
     for line in brief.lines() {
         writeln!(out, "{}", safe(line))?;

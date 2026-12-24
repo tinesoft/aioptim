@@ -1,4 +1,4 @@
-//! What to change, as data: enough to show it, apply it and undo it, or to brief a coding agent.
+//! What to change, as data: enough to show it, apply it and undo it, or to brief a harness.
 
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +39,7 @@ pub struct Fix {
     /// or only advice.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<Edit>,
-    /// The task to hand to a coding agent, when the setup isn't one aioptim can change.
+    /// The task to hand to a harness, when the setup isn't one aioptim can change.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brief: Option<String>,
     /// It changes something every project shares, so the user has to know.

@@ -117,7 +117,7 @@ pub(crate) fn preview(env: &Env, f: &Finding) -> Result<Preview> {
     if f.fix.edits.is_empty() {
         return Err(Error::Fix(match f.fix.kind {
             FixKind::Habit => "this is a habit: there is no file to change".to_owned(),
-            _ => "aioptim can't make this change itself: copy the fix to a coding agent".to_owned(),
+            _ => "aioptim can't make this change itself: copy the fix to your harness".to_owned(),
         }));
     }
     let root = Path::new(&f.project);

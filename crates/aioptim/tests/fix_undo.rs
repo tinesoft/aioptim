@@ -172,10 +172,7 @@ fn a_brief_is_printed_and_a_habit_is_marked_as_done() {
         t.calls(1).save(m.home.path());
     }
     let (ok, shown) = fix(&m, &id(&m, "retry-loop"), &mut &b"y\n"[..]);
-    assert!(
-        ok && shown.contains("Copy this to your coding agent"),
-        "{shown}"
-    );
+    assert!(ok && shown.contains("Copy this to your harness"), "{shown}");
     assert!(m.ok(&["undo"]).contains("No fix is applied."));
 
     let habit = id(&m, "cache-break");

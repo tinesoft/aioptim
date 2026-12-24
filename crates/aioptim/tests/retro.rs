@@ -354,7 +354,7 @@ fn the_dialog_shows_what_is_sent_and_enter_runs_it() {
         "CLAUDE.md",
         "tokens in, 4k out",
         "at API prices",
-        "The excerpts go to that tool's provider.",
+        "The excerpts go to Claude Code's provider.",
     ]);
     t.press("right");
     t.expect(&["Codex can't turn off every tool."]);
