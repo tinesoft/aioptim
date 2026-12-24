@@ -45,8 +45,22 @@ impl Machine {
         }
     }
 
+    /// `n` sessions built the same way.
+    pub fn times(&self, n: usize, build: impl Fn(&mut Transcript)) {
+        for i in 1..=n {
+            let mut t = self.session(&format!("s{i}"));
+            build(&mut t);
+            t.save(self.home.path());
+        }
+    }
+
     pub fn write(&self, file: &str, text: &str) {
         write(&self.project().join(file), text);
+    }
+
+    /// A file in the user's own `.claude` folder.
+    pub fn write_user(&self, file: &str, text: &str) {
+        write(&self.home.path().join(".claude").join(file), text);
     }
 
     pub fn config(&self, text: &str) {
@@ -83,10 +97,9 @@ impl Machine {
 
     pub fn findings(&self, rule: RuleId) -> Vec<Finding> {
         self.report()
-            .projects
-            .into_iter()
-            .flat_map(|p| p.findings)
+            .findings()
             .filter(|f| f.rule == rule)
+            .cloned()
             .collect()
     }
 

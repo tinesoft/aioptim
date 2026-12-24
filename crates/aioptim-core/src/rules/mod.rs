@@ -4,17 +4,31 @@
 //! same subject in several sessions make a finding. A tool call belongs to one hit at most, in
 //! the order the rules run, so totals never count it twice (ADR 0003).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::Path;
 
 use serde::Serialize;
 
-use crate::model::{Event, Session, ToolCall};
+use crate::command;
+use crate::facts;
+use crate::model::{Call, Event, Session, ToolCall};
 
+mod approval_wait;
 mod big_output;
 mod cache_break;
+mod corrections;
+mod costly_subagent;
+mod edit_revert;
+mod empty_search;
+mod late_check;
+mod long_search;
+mod marathon;
 mod re_read;
 mod retry_loop;
+mod serial_calls;
+mod simple_session;
 mod slow_command;
+mod whole_read;
 
 /// The group a rule belongs to, as the fixes screen filters them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -23,6 +37,7 @@ pub enum Group {
     Tokens,
     Wandering,
     Steering,
+    Corrections,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -30,20 +45,64 @@ pub enum Group {
 pub enum RuleId {
     ReRead,
     BigOutput,
+    WholeRead,
+    UnusedMcp,
+    UnusedSkill,
+    CacheGap,
     CacheBreak,
+    Marathon,
+    OversizedModel,
+    CostlySubagent,
+    LongSearch,
     RetryLoop,
+    EditRevert,
+    EmptySearch,
     SlowCommand,
+    SerialCalls,
+    ApprovalWait,
+    Sprawl,
+    Duplicate,
+    CachedLookup,
     StaleLine,
+    BareProhibition,
+    UnreadPointer,
+    NoGuardrail,
+    BrokenGuardrail,
+    LateCheck,
+    RepeatedCorrection,
+    RepeatedContext,
 }
 
 impl RuleId {
-    pub const ALL: [RuleId; 6] = [
+    pub const ALL: [RuleId; 28] = [
         RuleId::ReRead,
         RuleId::BigOutput,
+        RuleId::WholeRead,
+        RuleId::UnusedMcp,
+        RuleId::UnusedSkill,
+        RuleId::CacheGap,
         RuleId::CacheBreak,
+        RuleId::Marathon,
+        RuleId::OversizedModel,
+        RuleId::CostlySubagent,
+        RuleId::LongSearch,
         RuleId::RetryLoop,
+        RuleId::EditRevert,
+        RuleId::EmptySearch,
         RuleId::SlowCommand,
+        RuleId::SerialCalls,
+        RuleId::ApprovalWait,
+        RuleId::Sprawl,
+        RuleId::Duplicate,
+        RuleId::CachedLookup,
         RuleId::StaleLine,
+        RuleId::BareProhibition,
+        RuleId::UnreadPointer,
+        RuleId::NoGuardrail,
+        RuleId::BrokenGuardrail,
+        RuleId::LateCheck,
+        RuleId::RepeatedCorrection,
+        RuleId::RepeatedContext,
     ];
 
     /// `re-read`, as JSON and the database spell it.
@@ -51,10 +110,32 @@ impl RuleId {
         match self {
             RuleId::ReRead => "re-read",
             RuleId::BigOutput => "big-output",
+            RuleId::WholeRead => "whole-read",
+            RuleId::UnusedMcp => "unused-mcp",
+            RuleId::UnusedSkill => "unused-skill",
+            RuleId::CacheGap => "cache-gap",
             RuleId::CacheBreak => "cache-break",
+            RuleId::Marathon => "marathon",
+            RuleId::OversizedModel => "oversized-model",
+            RuleId::CostlySubagent => "costly-subagent",
+            RuleId::LongSearch => "long-search",
             RuleId::RetryLoop => "retry-loop",
+            RuleId::EditRevert => "edit-revert",
+            RuleId::EmptySearch => "empty-search",
             RuleId::SlowCommand => "slow-command",
+            RuleId::SerialCalls => "serial-calls",
+            RuleId::ApprovalWait => "approval-wait",
+            RuleId::Sprawl => "sprawl",
+            RuleId::Duplicate => "duplicate",
+            RuleId::CachedLookup => "cached-lookup",
             RuleId::StaleLine => "stale-line",
+            RuleId::BareProhibition => "bare-prohibition",
+            RuleId::UnreadPointer => "unread-pointer",
+            RuleId::NoGuardrail => "no-guardrail",
+            RuleId::BrokenGuardrail => "broken-guardrail",
+            RuleId::LateCheck => "late-check",
+            RuleId::RepeatedCorrection => "repeated-correction",
+            RuleId::RepeatedContext => "repeated-context",
         }
     }
 
@@ -64,10 +145,55 @@ impl RuleId {
 
     pub fn group(self) -> Group {
         match self {
-            RuleId::ReRead | RuleId::BigOutput | RuleId::CacheBreak => Group::Tokens,
-            RuleId::RetryLoop | RuleId::SlowCommand => Group::Wandering,
-            RuleId::StaleLine => Group::Steering,
+            RuleId::ReRead
+            | RuleId::BigOutput
+            | RuleId::WholeRead
+            | RuleId::UnusedMcp
+            | RuleId::UnusedSkill
+            | RuleId::CacheGap
+            | RuleId::CacheBreak
+            | RuleId::Marathon
+            | RuleId::OversizedModel
+            | RuleId::CostlySubagent => Group::Tokens,
+            RuleId::LongSearch
+            | RuleId::RetryLoop
+            | RuleId::EditRevert
+            | RuleId::EmptySearch
+            | RuleId::SlowCommand
+            | RuleId::SerialCalls
+            | RuleId::ApprovalWait => Group::Wandering,
+            RuleId::Sprawl
+            | RuleId::Duplicate
+            | RuleId::CachedLookup
+            | RuleId::StaleLine
+            | RuleId::BareProhibition
+            | RuleId::UnreadPointer
+            | RuleId::NoGuardrail
+            | RuleId::BrokenGuardrail
+            | RuleId::LateCheck => Group::Steering,
+            RuleId::RepeatedCorrection | RuleId::RepeatedContext => Group::Corrections,
         }
+    }
+
+    /// How many sessions must show it at least, whatever the settings say.
+    pub(crate) fn min_sessions(self) -> u32 {
+        match self {
+            RuleId::ApprovalWait | RuleId::OversizedModel => 5,
+            RuleId::RepeatedContext => 3,
+            RuleId::LongSearch | RuleId::RepeatedCorrection => 2,
+            _ => 1,
+        }
+    }
+
+    /// Whether one costly session is enough. Not for a rule about what sessions have in common.
+    pub(crate) fn shows_alone(self) -> bool {
+        self.min_sessions() == 1
+    }
+
+    /// Whether the same subject is the same problem in every project, so the fix can belong to
+    /// the user's own setup.
+    pub(crate) fn spans_projects(self) -> bool {
+        matches!(self, RuleId::RepeatedCorrection | RuleId::RepeatedContext)
     }
 }
 
@@ -108,11 +234,44 @@ pub(crate) struct Hit {
     pub detail: Option<String>,
 }
 
+impl Hit {
+    fn new(rule: RuleId, subject: impl Into<String>, count: usize, label: String) -> Hit {
+        Hit {
+            rule,
+            subject: subject.into(),
+            count: count as u64,
+            waste: Waste::default(),
+            ms: 0,
+            label,
+            shared: false,
+            detail: None,
+        }
+    }
+}
+
 /// A session with what the rules look up often.
 pub(crate) struct Timeline<'a> {
     pub events: &'a [Event],
     /// For each event, how many calls follow it before the context is replaced.
     calls_after: Vec<u64>,
+    /// The shell lines, by the position of their tool.
+    lines: HashMap<usize, command::Line>,
+    /// The files each tool names, relative to the project; those outside it are left out.
+    touched: HashMap<usize, Vec<String>>,
+}
+
+/// `path` relative to the project, also from one of its worktrees. `None` outside the project.
+pub(crate) fn in_project(root: Option<&Path>, path: &Path) -> Option<String> {
+    let path = match root.and_then(|r| path.strip_prefix(r).ok()) {
+        Some(inside) => inside,
+        None if path.is_absolute() => return None,
+        None => path,
+    };
+    let path = match path.strip_prefix(".claude/worktrees") {
+        Ok(rest) => rest.strip_prefix(rest.components().next()?).ok()?,
+        Err(_) => path,
+    };
+    Some(path.to_string_lossy().replace('\\', "/")).filter(|p| !p.is_empty())
 }
 
 impl<'a> Timeline<'a> {
@@ -128,10 +287,53 @@ impl<'a> Timeline<'a> {
                 _ => {}
             }
         }
+        let root = session.project.as_deref();
+        let mut lines = HashMap::new();
+        let mut touched = HashMap::new();
+        for (i, event) in events.iter().enumerate() {
+            let Event::Tool(tool) = event else { continue };
+            let line = tool.command.as_deref().map(command::Line::read);
+            let named = line.iter().flat_map(|l| &l.paths).map(Path::new);
+            let files: Vec<String> = tool
+                .file
+                .iter()
+                .chain(&tool.changed)
+                .map(|p| p.as_path())
+                .chain(named)
+                .filter_map(|p| in_project(root, p))
+                .collect();
+            touched.insert(i, files);
+            if let Some(line) = line {
+                lines.insert(i, line);
+            }
+        }
         Timeline {
             events,
             calls_after,
+            lines,
+            touched,
         }
+    }
+
+    pub fn line(&self, i: usize) -> Option<&command::Line> {
+        self.lines.get(&i)
+    }
+
+    /// The files and folders the tool at `i` names.
+    pub fn touched(&self, i: usize) -> &[String] {
+        self.touched.get(&i).map_or(&[], Vec::as_slice)
+    }
+
+    /// The call that asked for the tool at `i`, and whether it asked for nothing else.
+    pub fn asked_by(&self, i: usize) -> Option<(usize, &'a Call, bool)> {
+        let at = self.events[..i]
+            .iter()
+            .rposition(|e| !matches!(e, Event::Tool(_)))?;
+        let Event::Call(call) = &self.events[at] else {
+            return None;
+        };
+        let alone = at + 1 == i && !matches!(self.events.get(i + 1), Some(Event::Tool(_)));
+        Some((at, call, alone))
     }
 
     /// The tools, with their position.
@@ -145,7 +347,17 @@ impl<'a> Timeline<'a> {
     /// What `tokens` that entered the context at event `i` cost: once when the next call sent
     /// them, then a cache read on every call after it.
     pub fn waste(&self, i: usize, tokens: u64) -> Waste {
-        match self.calls_after[i] {
+        let mut calls = self.calls_after[i];
+        let pruned = match &self.events[i] {
+            Event::Tool(tool) => tool.pruned,
+            _ => None,
+        };
+        if let Some(at) = pruned {
+            // The harness stopped sending it then.
+            let sent = |e: &&Event| matches!(e, Event::Call(c) if c.ts.is_none_or(|ts| ts < at));
+            calls = calls.min(self.events[i..].iter().filter(sent).count() as u64);
+        }
+        match calls {
             0 => Waste::default(),
             n => Waste {
                 entered: tokens,
@@ -156,15 +368,50 @@ impl<'a> Timeline<'a> {
     }
 }
 
+/// What the database keeps of a session, besides its totals.
+#[derive(Debug, Default)]
+pub(crate) struct Found {
+    pub hits: Vec<Hit>,
+    pub facts: BTreeSet<i64>,
+    /// Files read whole, and their tokens.
+    pub reads: BTreeMap<i64, u64>,
+}
+
+impl Found {
+    pub fn read(session: &Session) -> Found {
+        let timeline = Timeline::new(session);
+        Found {
+            hits: hits(session, &timeline),
+            facts: facts::of(session, &timeline),
+            reads: facts::whole_reads(&timeline),
+        }
+    }
+}
+
 /// Every hit in a session.
 pub(crate) fn detect(session: &Session) -> Vec<Hit> {
-    let timeline = Timeline::new(session);
+    hits(session, &Timeline::new(session))
+}
+
+fn hits(session: &Session, timeline: &Timeline) -> Vec<Hit> {
     let root = session.project.as_deref();
     let mut taken = HashSet::new();
-    let mut hits = retry_loop::detect(&timeline, &mut taken);
-    hits.extend(re_read::detect(&timeline, root, &mut taken));
-    hits.extend(big_output::detect(&timeline, &mut taken));
-    hits.extend(slow_command::detect(&timeline, &mut taken));
-    hits.extend(cache_break::detect(&timeline));
+    let mut hits = retry_loop::detect(timeline, &mut taken);
+    hits.extend(re_read::detect(timeline, root, &mut taken));
+    hits.extend(whole_read::detect(timeline, &mut taken));
+    hits.extend(big_output::detect(timeline, &mut taken));
+    hits.extend(slow_command::detect(timeline, &mut taken));
+    hits.extend(late_check::detect(timeline, &mut taken));
+    hits.extend(edit_revert::detect(timeline, &mut taken));
+    hits.extend(empty_search::detect(timeline, &mut taken));
+    hits.extend(long_search::detect(timeline, &mut taken));
+    // These count calls to the model or the user's words, not what a tool returned.
+    hits.extend(serial_calls::detect(timeline));
+    hits.extend(cache_break::detect(timeline));
+    hits.extend(marathon::detect(timeline));
+    hits.extend(approval_wait::detect(timeline));
+    hits.extend(costly_subagent::detect(session, timeline));
+    hits.extend(simple_session::detect(session));
+    hits.extend(corrections::detect(timeline));
     hits
 }

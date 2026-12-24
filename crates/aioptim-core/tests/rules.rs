@@ -25,10 +25,12 @@ fn reading_the_same_file_three_times_is_a_finding() {
     assert_eq!(f.evidence[0].title.as_deref(), Some("please do s1"));
     assert_eq!(f.fix.kind, FixKind::Pointer);
     assert_eq!(f.fix.target.as_deref(), Some("AGENTS.md"));
+    // The new line, 33 tokens, is written once and read on 4 later calls in both sessions.
+    let line = 33.0 * (1.25 + 4.0 * 0.05) * 2.0;
     // The second read is written once (1.25) and read from the cache on two later calls (0.05
     // each); the third is written once and read once. Two sessions.
     let each = 5000.0 * (1.25 + 2.0 * 0.05) + 5000.0 * (1.25 + 0.05);
-    assert_eq!(f.saving.tokens, Some((each * 2.0) as u64));
+    assert_eq!(f.saving.tokens, Some((each * 2.0 - line) as u64));
     assert_eq!(f.impact, Impact::High);
 }
 
@@ -105,8 +107,12 @@ fn a_result_over_10k_tokens_is_a_finding() {
     assert_eq!(f.title, "Shorten the output of `k6 run`");
     assert_eq!(f.evidence[0].label, "14k tokens");
     assert_eq!(f.fix.target.as_deref(), Some("CLAUDE.md"));
-    // 1,000 tokens stay for a summary.
-    assert_eq!(f.saving.tokens, Some((2.0 * 13_000.0 * 1.25) as u64));
+    // 1,000 tokens stay for a summary. The new line is 28 tokens, sent with 2 calls.
+    let line = 28.0 * (1.25 + 0.05);
+    assert_eq!(
+        f.saving.tokens,
+        Some((2.0 * (13_000.0 * 1.25 - line)) as u64)
+    );
 }
 
 #[test]

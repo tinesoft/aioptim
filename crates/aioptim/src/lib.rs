@@ -184,7 +184,7 @@ fn findings(env: Env, args: &FindingsArgs, now: DateTime<Utc>) -> Outcome {
     let report = core.findings(&filter)?;
     let mut out = io::stdout().lock();
     if args.json {
-        for finding in report.projects.iter().flat_map(|p| &p.findings) {
+        for finding in report.findings() {
             writeln!(out, "{}", serde_json::to_string(finding)?)?;
         }
         return Ok(());

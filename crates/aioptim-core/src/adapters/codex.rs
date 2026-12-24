@@ -17,8 +17,8 @@ use super::common::{content_text, entries, first_line, parse_ts, records, str_at
 use super::{Adapter, AdapterWarning, ReadFile, StoreFile};
 use crate::command;
 use crate::model::{
-    estimate_tokens, Call, Event, HarnessId, Outcome, Session, SessionKey, ToolCall, ToolKind,
-    Usage,
+    estimate_tokens, AddOn, Call, Event, HarnessId, LineRange, Outcome, Replaced, Session,
+    SessionKey, ToolCall, ToolKind, Usage,
 };
 use crate::Env;
 
@@ -99,6 +99,19 @@ impl Adapter for Codex {
             started,
             updated,
             parent: parent.map(key),
+            subagent: None,
+            returned_tokens: parent.and(r.last_text),
+            loaded: vec![],
+            // Skills are only text that the model reads, so just the MCP servers are known.
+            used: Some(
+                r.events
+                    .iter()
+                    .filter_map(|e| match e {
+                        Event::Tool(t) => AddOn::server_of(&t.name),
+                        _ => None,
+                    })
+                    .collect(),
+            ),
             events: r.events,
         });
         out
@@ -207,6 +220,8 @@ struct Rollout {
     /// Commands whose output the model saw only in part.
     cut: HashSet<usize>,
     turn: String,
+    /// Size of the last text the model wrote.
+    last_text: Option<u64>,
 }
 
 impl Rollout {
@@ -334,7 +349,10 @@ impl Rollout {
         let call_id = str_at(p, "call_id");
         match str_at(p, "type").unwrap_or_default() {
             "message" => match str_at(p, "role") {
-                Some("assistant") => self.responded(ts),
+                Some("assistant") => {
+                    self.last_text = Some(estimate_tokens(&content_text(p.get("content"))));
+                    self.responded(ts);
+                }
                 Some("user") if !copied => self.user(p.get("content"), ts),
                 _ => {}
             },
@@ -395,7 +413,13 @@ impl Rollout {
         if let Some(text) = prompt {
             self.open = None;
             self.first_prompt = self.first_prompt.take().or_else(|| first_line(text));
-            self.events.push(Event::Prompt { ts });
+            let subagent = self.meta.as_ref().is_some_and(|m| {
+                str_at(m, "parent_thread_id").is_some() || m.pointer("/source/subagent").is_some()
+            });
+            self.events.push(Event::Prompt {
+                ts,
+                text: (!subagent).then(|| text.to_owned()),
+            });
         }
     }
 
@@ -433,6 +457,10 @@ impl Rollout {
                     .map(|f| self.absolute(Path::new(f)))
                     .collect();
                 tool.file = tool.changed.first().cloned();
+                // A patch to several files doesn't say here which hunk is whose.
+                if tool.changed.len() == 1 {
+                    tool.replaced = hunks(patch.unwrap_or_default());
+                }
             }
             _ => {}
         }
@@ -522,6 +550,9 @@ impl Rollout {
             tool.kind = ToolKind::Read;
             tool.file = Some(folder.join(file));
             tool.range = range;
+            if range == LineRange::Whole {
+                tool.total_lines = Some(result.output.lines().count() as u64);
+            }
         }
     }
 
@@ -753,6 +784,28 @@ fn patched(patch: &str) -> impl Iterator<Item = &str> {
             .find_map(|h| l.strip_prefix("*** ")?.strip_prefix(h))
             .map(str::trim)
     })
+}
+
+/// What each hunk of a patch replaces, without the lines around it.
+fn hunks(patch: &str) -> Vec<Replaced> {
+    let mut out = vec![];
+    let (mut old, mut new) = (String::new(), String::new());
+    for line in patch.lines().chain(["@@"]) {
+        if line.starts_with("@@") || line.starts_with("***") {
+            if !(old.is_empty() && new.is_empty()) {
+                out.push(Replaced::new(&old, &new));
+            }
+            old.clear();
+            new.clear();
+        } else if let Some(removed) = line.strip_prefix('-') {
+            old.push_str(removed);
+            old.push('\n');
+        } else if let Some(added) = line.strip_prefix('+') {
+            new.push_str(added);
+            new.push('\n');
+        }
+    }
+    out
 }
 
 fn refused(text: &str) -> bool {

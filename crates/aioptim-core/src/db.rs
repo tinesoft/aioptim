@@ -1,7 +1,7 @@
 //! The local database: numbers about each session, kept after the harness deletes the session
 //! (ADR 0002). It holds no session text, command or prompt: a hit's subject is only a hash.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -9,12 +9,13 @@ use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::adapters::StoreFile;
+use crate::facts::Fact;
 use crate::model::{Call, Event, HarnessId, Session, Usage};
-use crate::rules::{Hit, RuleId, Waste};
+use crate::rules::{Found, RuleId, Waste};
 use crate::Result;
 
 /// Bump when an adapter or a rule reads a session differently: every store file is read again.
-const READER_VERSION: i64 = 6;
+const READER_VERSION: i64 = 7;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS files (
@@ -39,6 +40,13 @@ CREATE INDEX IF NOT EXISTS hits_session ON hits(session);
 CREATE TABLE IF NOT EXISTS calls (
     id INTEGER PRIMARY KEY, session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS calls_session ON calls(session);
+CREATE TABLE IF NOT EXISTS facts (
+    session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, fact INTEGER NOT NULL,
+    PRIMARY KEY (session, fact)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS facts_fact ON facts(fact);
+CREATE TABLE IF NOT EXISTS reads (
+    session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, file INTEGER NOT NULL,
+    tokens INTEGER NOT NULL, PRIMARY KEY (session, file)) WITHOUT ROWID;
 ";
 
 pub(crate) struct Db {
@@ -102,7 +110,7 @@ pub(crate) struct HitRow {
     pub ms: u64,
 }
 
-fn hash(parts: &[&str]) -> i64 {
+pub(crate) fn hash(parts: &[&str]) -> i64 {
     let mut h = blake3::Hasher::new();
     for p in parts {
         h.update(p.as_bytes());
@@ -113,8 +121,10 @@ fn hash(parts: &[&str]) -> i64 {
     i64::from_le_bytes(first)
 }
 
-/// Identifies a finding: the same rule on the same subject in the same project.
+/// Identifies a finding: the same rule on the same subject in the same project. For a rule that
+/// spans projects, the project doesn't count.
 pub(crate) fn finding_hash(project: &str, rule: RuleId, subject: &str) -> i64 {
+    let project = if rule.spans_projects() { "" } else { project };
     hash(&[project, rule.name(), subject])
 }
 
@@ -237,6 +247,29 @@ impl Db {
         Ok(out)
     }
 
+    /// The sessions that hold a fact, by row id.
+    pub fn holders(&self, fact: Fact) -> Result<HashSet<i64>> {
+        let mut s = self
+            .conn
+            .prepare_cached("SELECT session FROM facts WHERE fact = ?1")?;
+        let rows = s.query_map([fact.hash()], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// For each subagent session, the files it read whole that its parent read whole too: how
+    /// many, and their tokens.
+    pub fn repeated_reads(&self) -> Result<HashMap<i64, (u64, u64)>> {
+        let mut s = self.conn.prepare(
+            "SELECT s.id, count(*), sum(r.tokens) FROM sessions s
+             JOIN sessions p ON p.session = s.root AND p.harness = s.harness
+             JOIN reads r ON r.session = s.id
+             JOIN reads q ON q.session = p.id AND q.file = r.file
+             WHERE s.session != s.root GROUP BY s.id",
+        )?;
+        let rows = s.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Sessions the user started, and store files with a problem, for one harness.
     pub fn counts(&self, harness: HarnessId) -> Result<(u64, Vec<String>)> {
         let sessions = self.conn.query_row(
@@ -312,7 +345,7 @@ impl Writer<'_> {
         session: &Session,
         project: &str,
         active_ms: u64,
-        hits: &[Hit],
+        found: &Found,
     ) -> Result<()> {
         let root = session.parent.as_ref().unwrap_or(&session.key);
         self.conn.execute(
@@ -366,7 +399,19 @@ impl Writer<'_> {
                 ],
             )?;
         }
-        for h in hits {
+        let mut insert = self
+            .conn
+            .prepare_cached("INSERT INTO facts (session, fact) VALUES (?1, ?2)")?;
+        for fact in &found.facts {
+            insert.execute([id, *fact])?;
+        }
+        let mut insert = self
+            .conn
+            .prepare_cached("INSERT INTO reads (session, file, tokens) VALUES (?1, ?2, ?3)")?;
+        for (file, tokens) in &found.reads {
+            insert.execute(params![id, file, tokens])?;
+        }
+        for h in &found.hits {
             self.conn.execute(
                 "INSERT INTO hits VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![

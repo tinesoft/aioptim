@@ -1,4 +1,5 @@
-//! Cache break: most of the cached context is written again although the cache had not expired.
+//! Cache break and cache gap: most of the cached context is written again. It is a gap when the
+//! cache expired while the user was away, and a break when it had not expired.
 
 use std::collections::BTreeMap;
 
@@ -15,18 +16,21 @@ const LONG_CACHE_SECS: i64 = 60 * 60;
 
 pub(super) const MODEL_CHANGE: &str = "model change";
 pub(super) const NO_CAUSE: &str = "no recorded cause";
+pub(super) const PAUSE: &str = "idle pause";
 
 pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
-    let mut found: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+    let mut found: BTreeMap<(RuleId, &str), (u64, u64)> = BTreeMap::new();
     // The last call, and when it was sent: right after the event before it.
     let mut last: Option<(&Call, Option<DateTime<Utc>>)> = None;
     let mut before = None;
+    let mut prompted = false;
     for event in t.events {
         match event {
             // A cache lost while the user waits for a limit to reset is not theirs to fix.
             Event::Compaction { .. } | Event::LimitReached { .. } => last = None,
             Event::Call(call) => {
-                if let Some((cause, tokens)) = last.and_then(|(prev, sent)| lost(prev, sent, call))
+                if let Some((cause, tokens)) =
+                    last.and_then(|(prev, sent)| lost(prev, sent, call, prompted))
                 {
                     let (count, sum) = found.entry(cause).or_default();
                     *count += 1;
@@ -34,17 +38,20 @@ pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
                 }
                 if call.usage.is_some() {
                     last = Some((call, before.or(call.ts)));
+                    prompted = false;
                 }
             }
-            _ => {}
+            // Another agent's message is no pause of the user.
+            Event::Prompt { text, .. } => prompted |= text.is_some(),
+            Event::Tool(_) => {}
         }
         before = before.max(event.ts());
     }
     found
         .into_iter()
-        .map(|(cause, (count, tokens))| Hit {
+        .map(|((rule, cause), (count, tokens))| Hit {
             shared: false,
-            rule: RuleId::CacheBreak,
+            rule,
             subject: cause.to_owned(),
             count,
             waste: Waste {
@@ -60,7 +67,12 @@ pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
 
 /// Why and how much of `before`'s context `call` had to write again. The cache lives from when
 /// `before` was sent, not from when its answer ended.
-fn lost(before: &Call, sent: Option<DateTime<Utc>>, call: &Call) -> Option<(&'static str, u64)> {
+fn lost(
+    before: &Call,
+    sent: Option<DateTime<Utc>>,
+    call: &Call,
+    prompted: bool,
+) -> Option<((RuleId, &'static str), u64)> {
     let (a, b) = (before.usage?, call.usage?);
     let context = a.context();
     if context < MIN_CONTEXT || b.cache_read * 2 >= context {
@@ -73,19 +85,20 @@ fn lost(before: &Call, sent: Option<DateTime<Utc>>, call: &Call) -> Option<(&'st
     } else {
         SHORT_CACHE_SECS
     };
-    if idle > kept {
-        return None;
-    }
     // Some providers fill the cache without charging for it, and bill the context as fresh input.
     let written = match b.cache_write + b.cache_write_1h {
         0 => b.input,
         n => n,
     };
     let tokens = (context - b.cache_read).min(written);
-    let cause = if before.model == call.model {
-        NO_CAUSE
+    let cause = if before.model != call.model && idle <= kept {
+        (RuleId::CacheBreak, MODEL_CHANGE)
+    } else if idle <= kept {
+        (RuleId::CacheBreak, NO_CAUSE)
+    } else if prompted {
+        (RuleId::CacheGap, PAUSE)
     } else {
-        MODEL_CHANGE
+        return None; // a tool ran for longer than the cache lives
     };
     (tokens > 0).then_some((cause, tokens))
 }

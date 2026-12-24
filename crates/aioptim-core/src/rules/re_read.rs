@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, Utc};
+
 use super::{Hit, RuleId, Timeline, Waste};
 use crate::model::{Event, LineRange, Outcome, ToolKind};
 
@@ -13,7 +15,7 @@ const MIN_TOKENS: u64 = 200;
 #[derive(Default)]
 struct File {
     /// What is in the context now.
-    known: Vec<LineRange>,
+    known: Vec<(LineRange, Option<DateTime<Utc>>)>,
     /// Reads of the lines that were already there, since the file last changed.
     repeats: Vec<(usize, u64)>,
     /// The repeats of finished runs that were long enough.
@@ -57,10 +59,17 @@ pub(super) fn detect(t: &Timeline, root: Option<&Path>, taken: &mut HashSet<usiz
                         if tool.outcome == Outcome::Ok && tool.output_tokens >= MIN_TOKENS =>
                     {
                         let f = files.entry(path.clone()).or_default();
-                        if f.known.iter().any(|k| k.covers(tool.range)) {
+                        // What the harness has dropped by now has to be read again.
+                        let kept = |pruned: Option<DateTime<Utc>>| {
+                            pruned.is_none_or(|at| tool.started.is_some_and(|now| now < at))
+                        };
+                        if f.known
+                            .iter()
+                            .any(|(k, pruned)| k.covers(tool.range) && kept(*pruned))
+                        {
                             f.repeats.push((i, tool.output_tokens));
                         } else {
-                            f.known.push(tool.range);
+                            f.known.push((tool.range, tool.pruned));
                         }
                     }
                     _ => {}

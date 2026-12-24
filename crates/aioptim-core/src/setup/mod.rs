@@ -1,4 +1,5 @@
-//! What a project tells its agents: `AGENTS.md`, `CLAUDE.md` and the paths they name.
+//! What a project and its user tell their agents and check by themselves: agent files, add-ons,
+//! hooks and CI jobs.
 
 use std::collections::HashMap;
 use std::fs;
@@ -8,6 +9,11 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use crate::model::{estimate_tokens, HarnessId};
+use crate::Env;
+
+pub(crate) mod addons;
+pub(crate) mod guardrails;
+pub(crate) mod text;
 
 /// Folders that tools fill, so a path in them may be missing on purpose.
 const GENERATED: &[&str] = &[
@@ -35,25 +41,60 @@ pub(crate) fn loaded_files(root: &Path, harness: HarnessId) -> Vec<PathBuf> {
     let exists = |name: &str| Some(root.join(name)).filter(|p| p.is_file());
     match harness {
         // Claude Code reads CLAUDE.md, and AGENTS.md when it is imported.
-        HarnessId::Cla => {
-            let mut files: Vec<PathBuf> = ["CLAUDE.md", ".claude/CLAUDE.md"]
+        HarnessId::Cla => with_imports(
+            ["CLAUDE.md", ".claude/CLAUDE.md"]
                 .into_iter()
                 .filter_map(exists)
-                .collect();
-            let imported = files.iter().any(|f| {
-                fs::read_to_string(f).is_ok_and(|t| {
-                    t.lines().any(|l| {
-                        matches!(l.trim(), "@AGENTS.md" | "@./AGENTS.md" | "@../AGENTS.md")
-                    })
-                })
-            });
-            if imported {
-                files.extend(exists("AGENTS.md"));
-            }
-            files
-        }
+                .collect(),
+        ),
         _ => exists("AGENTS.md").into_iter().collect(),
     }
+}
+
+/// The agent files a harness loads in every session of the user, whatever the project.
+pub(crate) fn user_files(env: &Env, harness: HarnessId) -> Vec<PathBuf> {
+    let file = match harness {
+        HarnessId::Cla => addons::claude_dir(env).join("CLAUDE.md"),
+        HarnessId::Cdx => env.home().join(".codex/AGENTS.md"),
+        HarnessId::Opc => env.home().join(".config/opencode/AGENTS.md"),
+        _ => return vec![],
+    };
+    let files = Some(file).filter(|f| f.is_file()).into_iter().collect();
+    match harness {
+        HarnessId::Cla => with_imports(files),
+        _ => files,
+    }
+}
+
+/// Adds the files that lines such as `@docs/style.md` import, and what those import.
+fn with_imports(mut files: Vec<PathBuf>) -> Vec<PathBuf> {
+    /// As deep as Claude Code follows them, for any sensible number of files.
+    const MAX: usize = 50;
+    let mut at = 0;
+    while at < files.len() && files.len() < MAX {
+        let text = fs::read_to_string(&files[at]).unwrap_or_default();
+        let folder = files[at].parent().unwrap_or(Path::new("")).to_path_buf();
+        for line in text.lines() {
+            let Some(path) = line.trim().strip_prefix('@') else {
+                continue;
+            };
+            let mut file = folder.clone();
+            for part in Path::new(path).components() {
+                match part {
+                    Component::ParentDir => {
+                        file.pop();
+                    }
+                    Component::CurDir => {}
+                    part => file.push(part),
+                }
+            }
+            if file.is_file() && !files.contains(&file) {
+                files.push(file);
+            }
+        }
+        at += 1;
+    }
+    files
 }
 
 /// Where a new shared instruction goes: the file the repo already uses. `AGENTS.md` when there
@@ -94,12 +135,33 @@ impl FileIndex {
     const MAX_FILES: usize = 50_000;
 
     /// The only path in the project with this file name.
-    fn only(&mut self, root: &Path, name: &str) -> Option<PathBuf> {
+    pub fn only(&mut self, root: &Path, name: &str) -> Option<PathBuf> {
         let index = self.by_name.get_or_insert_with(|| FileIndex::walk(root));
         match index.get(name).map(Vec::as_slice) {
             Some([one]) => Some(one.clone()),
             _ => None,
         }
+    }
+
+    fn named(&mut self, root: &Path, name: &str) -> &[PathBuf] {
+        let index = self.by_name.get_or_insert_with(|| FileIndex::walk(root));
+        index.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether any `package.json` of the project has this script.
+    fn any_script(&mut self, root: &Path, script: &str) -> bool {
+        self.named(root, "package.json").iter().any(|p| {
+            fs::read_to_string(root.join(p))
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .is_some_and(|v| v["scripts"].get(script).is_some())
+        })
+    }
+
+    /// Whether a file of the project ends with this path.
+    fn has_end(&mut self, root: &Path, path: &str) -> bool {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        self.named(root, name).iter().any(|p| p.ends_with(path))
     }
 
     fn walk(root: &Path) -> HashMap<String, Vec<PathBuf>> {
@@ -131,11 +193,25 @@ impl FileIndex {
     }
 }
 
+/// The paths a Markdown text names, in backticks or as links.
+pub(crate) fn named_paths(text: &str) -> Vec<String> {
+    named()
+        .captures_iter(text)
+        .filter_map(|m| m.get(1).or(m.get(2)))
+        .map(|g| g.as_str().trim_start_matches("./"))
+        .map(|p| p.split('#').next().unwrap_or(p).trim_end_matches('/'))
+        .filter(|p| p.contains(['/', '.']) && !p.contains(char::is_whitespace))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn named() -> &'static Regex {
+    static NAMED: OnceLock<Regex> = OnceLock::new();
+    NAMED.get_or_init(|| Regex::new(r"`([^`\n]+)`|\]\(([^)\s]+)\)").expect("a valid pattern"))
+}
+
 /// The lines of `file` that name a missing path.
 pub(crate) fn stale_lines(root: &Path, file: &Path, index: &mut FileIndex) -> Vec<StaleLine> {
-    static NAMED: OnceLock<Regex> = OnceLock::new();
-    let named =
-        NAMED.get_or_init(|| Regex::new(r"`([^`\n]+)`|\]\(([^)\s]+)\)").expect("a valid pattern"));
     let Ok(text) = fs::read_to_string(file) else {
         return vec![];
     };
@@ -152,7 +228,7 @@ pub(crate) fn stale_lines(root: &Path, file: &Path, index: &mut FileIndex) -> Ve
         }
         let mut corrected = Some(line.to_owned());
         let mut paths = vec![];
-        for m in named.captures_iter(line) {
+        for m in named().captures_iter(line) {
             let raw = m.get(1).or(m.get(2)).map_or("", |g| g.as_str());
             let Some(path) = missing(root, file, raw) else {
                 continue;

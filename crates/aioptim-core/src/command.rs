@@ -573,3 +573,220 @@ fn name(words: &[String]) -> String {
     }
     out
 }
+
+/// Programs that can't change anything, whatever their options.
+const READ_ONLY: &[&str] = &[
+    "cat", "ls", "grep", "rg", "head", "tail", "nl", "tree", "wc", "diff", "cut", "jq", "which",
+    "pwd", "dirname", "basename", "realpath", "readlink", "ps", "pgrep", "cd", "echo", "true",
+    "test", "[", "[[", "date", "printf",
+];
+/// Read-only too, unless an option makes them write.
+const READ_ONLY_MOSTLY: &[&str] = &["find", "sed", "awk", "sort", "uniq"];
+const GIT_READ_ONLY: &[&str] = &[
+    "status",
+    "log",
+    "diff",
+    "show",
+    "blame",
+    "ls-files",
+    "rev-parse",
+    "grep",
+    "describe",
+];
+/// Programs that look for something, rather than show what they are told to.
+const SEARCHES: &[&str] = &["grep", "rg", "find", "ls", "tree"];
+
+/// What a line that only looks at files does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Look {
+    Search,
+    Show,
+}
+
+/// A shell line, taken apart once for all the rules.
+#[derive(Debug, Default)]
+pub(crate) struct Line {
+    /// Each command as `key` names it, in order.
+    pub names: Vec<String>,
+    /// The files and folders it names, from where the line starts.
+    pub paths: Vec<String>,
+    /// `None` when it does more than look.
+    pub look: Option<Look>,
+    /// No option can make any of its commands write, so a permission for all of them is safe.
+    pub harmless: bool,
+    /// Files it puts back as Git has them.
+    pub restored: Vec<String>,
+}
+
+impl Line {
+    pub fn read(text: &str) -> Line {
+        let mut out = Line {
+            harmless: true,
+            ..Line::default()
+        };
+        let mut only_looks = !writes(text);
+        let mut search = false;
+        let mut shows = false;
+        let mut dir = String::new();
+        for words in commands(text) {
+            let words = strip_wrappers(&words);
+            let Some(program) = words.first().and_then(|w| w.rsplit('/').next()) else {
+                continue;
+            };
+            let args = &words[1..];
+            if program == "cd" {
+                match args.first() {
+                    Some(to) if to.starts_with('/') => dir = to.clone(),
+                    Some(to) => dir = join(&dir, to),
+                    None => {}
+                }
+                continue;
+            }
+            let git = (program == "git").then(|| args.first().map_or("", String::as_str));
+            let strict =
+                READ_ONLY.contains(&program) || git.is_some_and(|sub| GIT_READ_ONLY.contains(&sub));
+            let mostly = READ_ONLY_MOSTLY.contains(&program)
+                && !args.iter().any(|a| {
+                    a.starts_with("-i")
+                        || a.starts_with("-o")
+                        || matches!(a.as_str(), "-delete" | "-exec" | "-execdir" | "--in-place")
+                });
+            out.harmless &= strict;
+            if !BLOCKS.contains(&program) {
+                only_looks &= strict || mostly;
+            }
+            if SEARCHES.contains(&program) || git == Some("grep") {
+                search = true;
+            } else if !PREPARE.contains(&program) {
+                shows = true;
+            }
+            if matches!(git, Some("checkout" | "restore")) {
+                out.restored.extend(restored(args, &dir));
+            }
+            out.names.push(name(&words));
+            out.paths
+                .extend(args.iter().filter_map(|w| path(w)).map(|p| join(&dir, p)));
+        }
+        out.look = match (only_looks, search, shows) {
+            (true, true, _) => Some(Look::Search),
+            (true, false, true) => Some(Look::Show),
+            _ => None,
+        };
+        out.harmless &= only_looks;
+        out
+    }
+}
+
+/// Whether what the lexer leaves out may write: a redirection to a file, or a pipe into a
+/// program that does more than show.
+fn writes(line: &str) -> bool {
+    let plain = line
+        .replace("2>&1", "")
+        .replace(">/dev/null", "")
+        .replace("> /dev/null", "")
+        .replace("->", "")
+        .replace("=>", "");
+    let piped = plain.split('|').skip(1).any(|rest| {
+        let program = rest.split_whitespace().next().unwrap_or("");
+        // Inside a quoted pattern, such as `a\|b`, anything may follow.
+        matches!(
+            program,
+            "xargs" | "sh" | "bash" | "zsh" | "tee" | "python" | "python3" | "node" | "patch"
+        )
+    });
+    plain.contains('>') || plain.contains('`') || piped
+}
+
+fn join(dir: &str, path: &str) -> String {
+    let path = path.trim_start_matches("./");
+    if dir.is_empty() || path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("{}/{path}", dir.trim_end_matches('/'))
+    }
+}
+
+/// `word` when it is a path rather than an option, a pattern or an address.
+fn path(word: &str) -> Option<&str> {
+    let word = word.trim_end_matches('/');
+    let plain = !word.is_empty()
+        && word.len() <= 200
+        && word
+            .chars()
+            .all(|c| c.is_alphanumeric() || "/._-@+".contains(c));
+    let named = word.contains('/') && !word.contains("//")
+        || word
+            .rsplit_once('.')
+            .is_some_and(|(stem, ext)| !stem.is_empty() && (1..=8).contains(&ext.len()));
+    (plain && named && !word.starts_with('-') && !word.starts_with("..")).then_some(word)
+}
+
+/// The files of `git checkout -- a` and `git restore a`.
+fn restored(args: &[String], dir: &str) -> Vec<String> {
+    let files = match args.first().map(String::as_str) {
+        Some("checkout") => match args.iter().position(|a| a == "--") {
+            Some(at) => &args[at + 1..],
+            None => return vec![],
+        },
+        _ if args.iter().any(|a| a == "--staged" || a == "-S") => return vec![],
+        _ => &args[1..],
+    };
+    files
+        .iter()
+        .filter_map(|w| path(w))
+        .map(|p| join(dir, p))
+        .collect()
+}
+
+/// Words that name a lint, format or type check: quick enough to run on every commit.
+const CHECKS: &[&str] = &[
+    "clippy",
+    "eslint",
+    "prettier",
+    "tsc",
+    "ruff",
+    "mypy",
+    "pyright",
+    "biome",
+    "stylelint",
+    "golangci-lint",
+    "rubocop",
+    "shellcheck",
+    "lint",
+    "typecheck",
+    "type-check",
+    "check-types",
+];
+
+/// Whether a command, as `Line::names` has it, is a lint, format or type check.
+pub(crate) fn is_check(name: &str) -> bool {
+    name == "cargo fmt"
+        || name.split(' ').any(|w| {
+            let first = w.split(':').next().unwrap_or(w);
+            CHECKS.contains(&w)
+                || CHECKS.contains(&first) && !w.ends_with("fix")
+                || matches!(
+                    w,
+                    "format:check" | "fmt:check" | "check:format" | "check:types"
+                )
+        })
+}
+
+/// The script files a line runs: `./scripts/a.sh`, and what it gives an interpreter.
+pub(crate) fn scripts(line: &str) -> Vec<String> {
+    commands(line)
+        .iter()
+        .filter_map(|words| {
+            let words = strip_wrappers(words);
+            let program = words.first()?;
+            let script = if INTERPRETERS.contains(&program.as_str()) {
+                words.get(1)?
+            } else {
+                program
+            };
+            path(script)
+                .filter(|p| !p.starts_with('/'))
+                .map(|p| p.trim_start_matches("./").to_owned())
+        })
+        .collect()
+}

@@ -143,6 +143,42 @@ impl Transcript {
             "content": [{"type": "tool_result", "tool_use_id": id, "content": output, "is_error": error}]}}))
     }
 
+    /// The structured result Claude Code keeps beside the last tool's text.
+    pub fn result(&mut self, result: Value) -> &mut Self {
+        self.lines.last_mut().unwrap()["toolUseResult"] = result;
+        self
+    }
+
+    /// A whole read of a file of `lines` lines, whose result is about `tokens` long.
+    pub fn read_lines(&mut self, file: &str, lines: u64, tokens: usize) -> &mut Self {
+        self.read(file, tokens)
+            .result(json!({"type": "text", "file": {
+            "startLine": 1, "numLines": lines, "totalLines": lines}}))
+    }
+
+    /// An edit that replaces `old` by `new`.
+    pub fn replace(&mut self, file: &str, old: &str, new: &str) -> &mut Self {
+        let path = self.cwd.join(file);
+        let input = json!({"file_path": path, "old_string": old, "new_string": new});
+        self.tool("Edit", input, 1, "The file has been updated.", false)
+    }
+
+    /// A search that finds nothing.
+    pub fn grep_nothing(&mut self, pattern: &str) -> &mut Self {
+        self.tool(
+            "Grep",
+            json!({"pattern": pattern}),
+            1,
+            "No matches found",
+            false,
+        )
+    }
+
+    /// What Claude Code tells the model it can use.
+    pub fn attachment(&mut self, attachment: Value) -> &mut Self {
+        self.record(json!({"type": "attachment", "attachment": attachment}))
+    }
+
     /// A shell command that changed `file`, as `sed -i` does.
     pub fn bash_edit(&mut self, command: &str, file: &str) -> &mut Self {
         self.bash_change(command, "changedFiles", file)

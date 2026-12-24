@@ -12,7 +12,7 @@ use crate::db::{Db, Stamp};
 use crate::findings::{self, Filter, Report};
 use crate::model::{Event, HarnessId, Session, Tier};
 use crate::prices::Prices;
-use crate::rules;
+use crate::rules::Found;
 use crate::{Env, Result};
 
 /// Store files read so far, and in all.
@@ -125,9 +125,9 @@ impl Aioptim {
                         if !session.events.iter().any(|e| matches!(e, Event::Call(_))) {
                             continue;
                         }
-                        let hits = rules::detect(&session);
+                        let found = Found::read(&session);
                         let project = project_name(&session);
-                        w.session(id, &session, &project, active_ms(&session), &hits)?;
+                        w.session(id, &session, &project, active_ms(&session), &found)?;
                     }
                 }
                 Ok(())
@@ -140,7 +140,7 @@ impl Aioptim {
 
     /// What to change, by project, most valuable first.
     pub fn findings(&self, filter: &Filter) -> Result<Report> {
-        findings::report(&self.db, &self.config, &self.prices, filter)
+        findings::report(&self.env, &self.db, &self.config, &self.prices, filter)
     }
 
     /// Every harness, and what is known of it.

@@ -321,6 +321,8 @@ pub struct ToolCall {
     /// When it ran; when the model asked for it, if that is all the harness records.
     pub started: Option<DateTime<Utc>>,
     pub ended: Option<DateTime<Utc>>,
+    /// When the harness dropped its result from the context, to make room.
+    pub pruned: Option<DateTime<Utc>>,
     /// How long it waited for the user's permission, without the time other tools of the same
     /// response took. `None` when the harness doesn't record when a tool started.
     pub waited_ms: Option<u64>,

@@ -1,0 +1,205 @@
+//! What to change, as data: enough to show it, apply it and undo it, or to brief a coding agent.
+
+use serde::Serialize;
+
+use crate::model::estimate_tokens;
+use crate::redact::redact;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FixKind {
+    /// A hook, script, lint rule or CI job.
+    Check,
+    /// A setting of the harness.
+    Config,
+    /// One line that says where to look.
+    Pointer,
+    /// Content loaded only when it is needed.
+    Skill,
+    /// One line that says what to do.
+    Rule,
+    /// Advice to the user; there is nothing to write.
+    Habit,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Fix {
+    pub kind: FixKind,
+    /// The file to change, as shown: relative to the project, or from the home folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// What to do, in a sentence.
+    pub text: String,
+    /// The changes of `edits`, as lines to show.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub diff: Vec<LineChange>,
+    /// Tokens added to every session (negative when removed).
+    pub always_loaded: i64,
+    /// The changes to write. Empty when aioptim can't write them: then there is a `brief`,
+    /// or only advice.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<Edit>,
+    /// The task to hand to a coding agent, when the setup isn't one aioptim can change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brief: Option<String>,
+}
+
+/// One change to one file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Edit {
+    /// Relative to the project; absolute for a file outside it, which every project shares.
+    pub file: String,
+    #[serde(flatten)]
+    pub change: Change,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "change", rename_all = "kebab-case")]
+pub enum Change {
+    /// At the end of the section with this heading. Without that section, at the end of the
+    /// file under a new `## heading`. Creates the file when it is missing.
+    InsertUnder { heading: String, lines: Vec<String> },
+    /// At the end of the file.
+    Append { lines: Vec<String> },
+    /// The lines from number `first` (from 1). When they are not `old` any more, the file has
+    /// changed since: ask for the finding again. An empty `new` removes them. Line numbers are
+    /// those of the file before any edit of the same fix.
+    ReplaceLines {
+        first: usize,
+        old: Vec<String>,
+        new: Vec<String>,
+    },
+    /// A new file. When it exists, don't touch it.
+    CreateFile { text: String },
+    /// In a JSON or TOML file, remove the key at this path.
+    RemoveKey { path: Vec<String> },
+    /// In a JSON or TOML file, set the key at this path to a string.
+    SetKey { path: Vec<String>, value: String },
+    /// In a JSON file, add a string to the list at this path, creating it if needed.
+    AddToList { path: Vec<String>, value: String },
+    /// In the front matter of a Markdown file, set a key.
+    SetFrontMatter { key: String, value: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "change", content = "line", rename_all = "lowercase")]
+pub enum LineChange {
+    Add(String),
+    Remove(String),
+}
+
+/// Lines of one change to show; a long one ends with how many are left.
+const SHOWN: usize = 12;
+
+impl Change {
+    fn lines(&self) -> Vec<LineChange> {
+        let add = |lines: &[String]| shown(lines).into_iter().map(LineChange::Add);
+        match self {
+            Change::InsertUnder { lines, .. } | Change::Append { lines } => add(lines).collect(),
+            Change::ReplaceLines { old, new, .. } => shown(old)
+                .into_iter()
+                .map(LineChange::Remove)
+                .chain(add(new))
+                .collect(),
+            Change::CreateFile { text } => {
+                add(&text.lines().map(str::to_owned).collect::<Vec<_>>()).collect()
+            }
+            Change::RemoveKey { path } => vec![LineChange::Remove(key(path, "…"))],
+            Change::SetKey { path, value } => vec![LineChange::Add(key(path, value))],
+            Change::AddToList { path, value } => vec![LineChange::Add(key(path, value))],
+            Change::SetFrontMatter { key, value } => {
+                vec![LineChange::Add(format!("{key}: {value}"))]
+            }
+        }
+    }
+}
+
+fn key(path: &[String], value: &str) -> String {
+    format!("{}: {value}", path.join("."))
+}
+
+fn shown(lines: &[String]) -> Vec<String> {
+    let mut out = lines.to_vec();
+    if lines.len() > SHOWN {
+        out.truncate(SHOWN - 1);
+        out.push(format!("({} more lines)", lines.len() - SHOWN + 1));
+    }
+    out
+}
+
+impl Fix {
+    /// A fix that says what to do, with nothing to write.
+    pub(crate) fn new(kind: FixKind, text: impl Into<String>) -> Fix {
+        Fix {
+            kind,
+            target: None,
+            text: text.into(),
+            diff: vec![],
+            always_loaded: 0,
+            edits: vec![],
+            brief: None,
+        }
+    }
+
+    pub(crate) fn target(mut self, file: impl Into<String>) -> Fix {
+        self.target = Some(file.into());
+        self
+    }
+
+    pub(crate) fn loads(mut self, tokens: i64) -> Fix {
+        self.always_loaded = tokens;
+        self
+    }
+
+    /// Adds a change to write. The first one names the target.
+    pub(crate) fn edit(mut self, file: impl Into<String>, change: Change) -> Fix {
+        let file = file.into();
+        self.target.get_or_insert_with(|| file.clone());
+        self.edits.push(Edit { file, change });
+        self
+    }
+
+    /// One new line in an agent file.
+    pub(crate) fn line(self, file: Option<&str>, heading: &str, line: String) -> Fix {
+        let fix = self.loads(estimate_tokens(&line) as i64);
+        match file {
+            Some(file) => fix.edit(
+                file,
+                Change::InsertUnder {
+                    heading: heading.to_owned(),
+                    lines: vec![line],
+                },
+            ),
+            None => Fix {
+                diff: vec![LineChange::Add(line)],
+                ..fix
+            },
+        }
+    }
+
+    /// Fills what follows from the rest. A change whose text had to be redacted can't be
+    /// written: it would put the redaction in the user's file.
+    pub(crate) fn finish(mut self, title: &str, why: &str) -> Fix {
+        if !self.edits.is_empty() {
+            self.diff = self.edits.iter().flat_map(|e| e.change.lines()).collect();
+        }
+        let mut secret = self.edits.iter().any(|e| {
+            serde_json::to_string(e).is_ok_and(|text| matches!(redact(&text), t if *t != *text))
+        });
+        for change in &mut self.diff {
+            let (LineChange::Add(line) | LineChange::Remove(line)) = change;
+            let safe = redact(line);
+            if *safe != **line {
+                secret = true;
+                *line = safe.into_owned();
+            }
+        }
+        if secret {
+            self.edits.clear();
+        }
+        if self.edits.is_empty() && self.kind != FixKind::Habit {
+            self.brief = Some(format!("{title}.\n\n{why}\n\n{}", self.text));
+        }
+        self
+    }
+}

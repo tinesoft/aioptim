@@ -8,7 +8,9 @@ mod core;
 mod db;
 mod env;
 mod error;
+mod facts;
 mod findings;
+mod fix;
 mod model;
 mod prices;
 pub mod redact;
@@ -19,9 +21,8 @@ pub use config::Config;
 pub use core::{Aioptim, Progress, ScanSummary, SourceReport};
 pub use env::Env;
 pub use error::{Error, Result};
-pub use findings::{
-    Evidence, Filter, Finding, Fix, FixKind, Impact, LineChange, ProjectReport, Report, Saving,
-};
+pub use findings::{Evidence, Filter, Finding, Impact, ProjectReport, Report, Saving};
+pub use fix::{Change, Edit, Fix, FixKind, LineChange};
 pub use model::{HarnessId, HarnessInfo, Tier};
 pub use prices::{Price, Prices};
 pub use rules::{Group, RuleId};

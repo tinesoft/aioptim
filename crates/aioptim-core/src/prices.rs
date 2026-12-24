@@ -182,6 +182,26 @@ impl Prices {
             .flatten()
     }
 
+    /// The next cheaper model of the same maker, at half the price or less, for a model that is
+    /// costly. The newest one, when several cost the same.
+    pub(crate) fn cheaper(&self, model: &str) -> Option<(&str, &Price)> {
+        /// Dollars per million input tokens.
+        const COSTLY: f64 = 2.5;
+        let price = self.get(model).filter(|p| p.input >= COSTLY)?;
+        let maker = |name: &str| name.split(['-', '.']).next().unwrap_or("").to_owned();
+        let own = maker(model.rsplit('/').next().unwrap_or(model));
+        self.models
+            .iter()
+            .filter(|(name, p)| {
+                let dated = name
+                    .rsplit_once('-')
+                    .is_some_and(|(_, d)| d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit()));
+                maker(name) == own && !dated && p.input <= price.input / 2.0
+            })
+            .max_by(|(a, p), (b, q)| p.input.total_cmp(&q.input).then_with(|| a.cmp(b)))
+            .map(|(name, p)| (name.as_str(), p))
+    }
+
     pub(crate) fn weights(&self, model: &str) -> Weights {
         Weights::of(self.get(model))
     }

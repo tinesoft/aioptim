@@ -68,7 +68,16 @@ pub(crate) fn report(
     let (with, without): (Vec<_>, Vec<_>) =
         report.projects.iter().partition(|p| !p.findings.is_empty());
     for p in &with {
-        project(out, p, env, s)?;
+        let name = if p.path.is_empty() {
+            "(no project)".to_owned()
+        } else {
+            env.tilde(Path::new(&p.path))
+        };
+        project(out, &name, p, s)?;
+    }
+    let global = report.global.iter().find(|g| !g.findings.is_empty());
+    if let Some(g) = global {
+        project(out, "Your global setup (every project)", g, s)?;
     }
     if !without.is_empty() {
         writeln!(
@@ -80,7 +89,7 @@ pub(crate) fn report(
             ))
         )?;
     }
-    if !with.is_empty() {
+    if !with.is_empty() || global.is_some() {
         writeln!(
             out,
             "{}",
@@ -92,17 +101,12 @@ pub(crate) fn report(
     Ok(())
 }
 
-fn project(out: &mut dyn Write, p: &ProjectReport, env: &Env, s: Style) -> io::Result<()> {
-    let name = if p.path.is_empty() {
-        "(no project)".to_owned()
-    } else {
-        env.tilde(Path::new(&p.path))
-    };
+fn project(out: &mut dyn Write, name: &str, p: &ProjectReport, s: Style) -> io::Result<()> {
     let mut facts = vec![plural(p.sessions, "session")];
     facts.extend(p.tokens.map(|t| format!("{} tokens", tokens(t))));
     facts.extend(p.usd.map(|d| format!("{} at API prices", dollars(d))));
     facts.push(format!("{} active", time(p.active_ms)));
-    writeln!(out, "{}", s.bold(&safe(&name)))?;
+    writeln!(out, "{}", s.bold(&safe(name)))?;
     writeln!(out, "{}\n", s.dim(&facts.join(" · ")))?;
     for f in &p.findings {
         finding(out, f, s)?;
@@ -137,6 +141,8 @@ fn finding(out: &mut dyn Write, f: &Finding, s: Style) -> io::Result<()> {
     }
     let kind = match f.fix.kind {
         FixKind::Check => "check",
+        FixKind::Config => "config",
+        FixKind::Skill => "skill",
         FixKind::Pointer => "pointer",
         FixKind::Rule => "rule",
         FixKind::Habit => "habit",

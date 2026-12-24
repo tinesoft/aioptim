@@ -16,8 +16,8 @@ use serde_json::Value;
 use super::common::{content_text, entries, first_line, str_at, u64_at, ParseErrors};
 use super::{Adapter, AdapterWarning, ReadFile, StoreFile};
 use crate::model::{
-    estimate_tokens, Call, Event, HarnessId, LineRange, Outcome, Session, SessionKey, ToolCall,
-    ToolKind, Usage,
+    estimate_tokens, AddOn, AddOnKind, Call, Event, HarnessId, LineRange, Outcome, Replaced,
+    Session, SessionKey, ToolCall, ToolKind, Usage,
 };
 use crate::Env;
 
@@ -353,6 +353,10 @@ struct Transcript {
     folder: PathBuf,
     events: Vec<Event>,
     first_prompt: Option<String>,
+    subagent: bool,
+    used: Vec<AddOn>,
+    /// Size of the last text the model wrote.
+    last_text: Option<u64>,
 }
 
 impl Transcript {
@@ -361,6 +365,9 @@ impl Transcript {
             folder: head.project.clone().unwrap_or_default().into(),
             events: vec![],
             first_prompt: None,
+            subagent: head.parent.as_ref().is_some_and(|p| !p.is_empty()),
+            used: vec![],
+            last_text: None,
         }
     }
 
@@ -378,13 +385,20 @@ impl Transcript {
             started,
             updated: time(head.updated).or(last)?.max(started),
             parent: head.parent.filter(|p| !p.is_empty()).map(key),
+            subagent: None,
+            returned_tokens: self.last_text.filter(|_| self.subagent),
+            loaded: vec![],
+            used: Some(self.used),
             events: self.events,
         })
     }
 
     fn prompt(&mut self, text: &str, ts: Option<DateTime<Utc>>) {
         self.first_prompt = self.first_prompt.take().or_else(|| first_line(text));
-        self.events.push(Event::Prompt { ts });
+        self.events.push(Event::Prompt {
+            ts,
+            text: (!self.subagent && !text.is_empty()).then(|| text.to_owned()),
+        });
     }
 
     fn message_v1(&mut self, message: &Value, parts: &[Value]) {
@@ -426,10 +440,18 @@ impl Transcript {
                 ts: time_at(data, "completed").or(created),
             });
         }
+        for part in parts {
+            if str_at(part, "type") == Some("text") {
+                self.last_text = str_at(part, "text").map(estimate_tokens).or(self.last_text);
+            }
+        }
         let tools: Vec<ToolCall> = parts
             .iter()
             .filter(|p| str_at(p, "type").is_none_or(|t| t == "tool") && p.get("state").is_some())
-            .map(|p| self.tool(p))
+            .map(|p| {
+                used(p, &mut self.used);
+                self.tool(p)
+            })
             .collect();
         // The message is only complete when its tools are.
         let answered = time_at(data, "streamed")
@@ -510,6 +532,13 @@ impl Transcript {
             .or_else(|| time_at(part, "ran"))
             .or_else(|| time_at(part, "created"));
         tool.ended = time_at(state, "end").or_else(|| time_at(part, "completed"));
+        if let (Some(asked), Some(ran)) = (time_at(part, "created"), time_at(part, "ran")) {
+            tool.waited_ms = Some((ran - asked).num_milliseconds().max(0) as u64);
+        }
+        tool.pruned = time_at(state, "compacted");
+        if let (Some(old), Some(new)) = (str_at(input, "oldString"), str_at(input, "newString")) {
+            tool.replaced = vec![Replaced::new(old, new)];
+        }
         let file = ["path", "filePath"].iter().find_map(|k| str_at(input, k));
         if matches!(tool.kind, ToolKind::Read | ToolKind::Edit) {
             tool.file = file.map(|f| self.folder.join(f));
@@ -526,6 +555,7 @@ impl Transcript {
             &output
         });
 
+        tool.found_nothing = tool.kind == ToolKind::Search && output.starts_with("No files found");
         tool.outcome = match str_at(state, "status") {
             Some("completed") => match meta.get("exit").and_then(Value::as_i64) {
                 Some(code) if code != 0 => Outcome::Failed,
@@ -547,6 +577,7 @@ impl Transcript {
         }
         if tool.kind == ToolKind::Read {
             tool.range = range(input, meta, &output);
+            tool.total_lines = meta.pointer("/display/totalLines").and_then(Value::as_u64);
         }
         tool
     }
@@ -560,6 +591,26 @@ impl Transcript {
             .filter_map(|f| ["file", "filePath"].iter().find_map(|k| str_at(f, k)))
             .map(|f| self.folder.join(f))
             .collect()
+    }
+}
+
+/// The add-on a tool call uses.
+fn used(part: &Value, out: &mut Vec<AddOn>) {
+    let name = str_at(part, "name").or_else(|| str_at(part, "tool"));
+    let name = name.unwrap_or_default();
+    let input = part.pointer("/state/input").unwrap_or(&Value::Null);
+    match name {
+        "skill" => out.extend(str_at(input, "name").map(|n| AddOn::new(AddOnKind::Skill, n))),
+        "task" | "subagent" => {
+            let started = str_at(input, "subagent_type");
+            out.extend(started.map(|n| AddOn::new(AddOnKind::Subagent, n)));
+        }
+        // An MCP tool is `server_tool`, and both may hold more `_`. Every start may be the
+        // server: a server must not look unused when it isn't.
+        _ => out.extend(
+            name.match_indices('_')
+                .map(|(at, _)| AddOn::new(AddOnKind::Mcp, &name[..at])),
+        ),
     }
 }
 
