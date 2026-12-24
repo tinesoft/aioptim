@@ -6,7 +6,7 @@ See the [spec](../spec.md).
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Tokens: whole read, unused MCP, unused skill, cache gap, marathon, oversized model, costly subagent
 - [x] Wandering: long search, edit and revert, empty search, serial calls, approval wait
