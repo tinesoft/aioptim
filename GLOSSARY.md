@@ -133,11 +133,12 @@ it is undone.
 
 **Result**:
 Whether an applied fix worked: its rule's rate per session in the 30 days before, against the rate
-since. Too early, lower, no change or higher.
+since. Too early, lower, no change or higher; not measured for a fix from a retro.
 _Avoid_: Proof, success
 
 **Open finding**:
-A finding with something left to do: no fix is applied, or the last one didn't help.
+A finding with something left to do: no fix is applied, or the last one didn't help, and no retro
+dismissed it.
 
 **Agent file**:
 A file a harness loads into every session: `AGENTS.md`, `CLAUDE.md`.
@@ -159,6 +160,12 @@ Text that costs tokens in every session, whether or not it is useful there.
 **Retro**:
 A judgement of one project's findings by a model, run on request through an installed harness.
 _Avoid_: Review, analysis
+
+**Verdict**:
+What a retro says about a possible finding: confirmed or dismissed.
+
+**Runner**:
+The harness that runs a retro.
 
 **Redaction**:
 Replacing detected secrets with `xxx…████████` everywhere aioptim shows or writes text.

@@ -29,9 +29,9 @@ the sessions behind it, an estimated saving and a fix.
 > [!NOTE]
 > **Early version.** It reads Claude Code, Codex CLI, opencode, Kilo Code, Qwen Code, goose, Factory
 > Droid, Cline, Continue, Cursor, Copilot in VS Code and in its CLI, Vibe, Antigravity and Zed, shows
-> findings and applies their fixes. Only Claude Code is checked on real sessions. The LLM retro, the
-> reports and the other harnesses come next: see the [spec](.scratch/aioptim/spec.md). It is not on
-> npm or crates.io yet.
+> findings and applies their fixes. Only Claude Code is checked on real sessions, and no retro has run
+> on a real harness yet. The other harnesses come next: see the [spec](.scratch/aioptim/spec.md). It
+> is not on npm or crates.io yet.
 
 ## Install
 
@@ -55,14 +55,16 @@ aioptim findings --json                  # one finding per line, for scripts
 aioptim fix <finding>                    # show the change, then write it after a yes
 aioptim undo                             # the fixes you applied, and whether they worked
 aioptim undo <fix>                       # take one back, after a yes
+aioptim retro .                          # have a model judge what the rules can't, after asking
+aioptim report .                         # write a report: --format html, md or json
 aioptim sources                          # each harness, and what it lets aioptim find
 aioptim prices                           # the date of the model prices
 aioptim prices update                    # download newer ones, after asking
 ```
 
 In the terminal UI, `1` to `4` change the view (fixes, spend, sessions, before and after), `enter`
-opens a finding, `a` shows what its fix changes and asks before it writes, `u` takes a fix back, and
-`?` lists every key. The mouse works too. It needs 100×30 cells, and is usable while it reads your
+opens a finding, `a` shows what its fix changes and asks before it writes, `u` takes a fix back, `r`
+runs a retro, `x` writes a report, and `?` lists every key. The mouse works too. It needs 100×30 cells, and is usable while it reads your
 sessions for the first time.
 
 ## What it finds
@@ -89,7 +91,11 @@ Dollars are API prices, not what a subscription costs you.
   diff that aioptim shows. aioptim never commits to Git.
 - **Every fix can be undone.** The files are backed up first, in aioptim's own folder. Undoing keeps
   what you edited since, and says so when it can't.
-- **No network**, except when you update the prices, which asks first.
+- **No network**, except when you update the prices or run a retro. Both ask first.
+- **A retro sends excerpts of your sessions** to the provider of the harness you run it with: Claude
+  Code, Codex CLI or opencode. It shows what and about how much first, replaces secrets, and gives the
+  model no way to change your files.
+- **A report has no session titles or excerpts** unless you add `--evidence`.
 - **Numbers only.** aioptim keeps numbers about each session after your harness deletes it, but no
   session text, command or prompt.
 - **Secrets are redacted** in everything it shows.
@@ -110,6 +116,7 @@ ignored = ["1a2b3c4d"]     # findings you don't want to see, by id
 theme = "dark"             # or "light"
 accent = "amber"           # or "teal", "indigo"
 open_on = "fixes"          # or "spend", "sessions"
+retro_with = "cla"         # or "cdx", "opc": what runs a retro; asks when left out
 
 [prices."my-model"]        # dollars per million tokens, over the price table
 input = 2.0
