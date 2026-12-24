@@ -505,3 +505,39 @@ test('cursor: a bubble with tokens is a call, and `default` names no model', () 
     );
     db.close();
 });
+
+test('copilot-vscode: changes are replayed, and a request has its sum', () => {
+    const rounds = [{ id: 'a' }, { id: 'b' }];
+    const model = 'claude-opus-5.6';
+    const lines = [
+        { kind: 0, v: { requests: [{ requestId: 'gone' }] } },
+        {
+            kind: 2,
+            k: ['requests'],
+            i: 0,
+            v: [
+                {
+                    requestId: '1',
+                    modelId: `copilot/${model}`,
+                    result: { metadata: { toolCallRounds: rounds } },
+                    promptTokens: 7,
+                    completionTokens: 2,
+                },
+            ],
+        },
+        {
+            kind: 1,
+            k: ['requests', 0, 'modelTotals'],
+            v: [{ model, inputTokens: 10, cachedTokens: 4, outputTokens: 2 }],
+        },
+    ];
+    const { responses } = HARNESSES['copilot-vscode'].read(
+        lines.map((l) => JSON.stringify(l)).join('\n'),
+    );
+    const none = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+    const call = { model: 'claude-opus-5-6', calls: 1, ...none };
+    assert.deepEqual(
+        [...responses.values()],
+        [call, call, { ...call, calls: 0, input: 6, output: 2, cache_read: 4 }],
+    );
+});

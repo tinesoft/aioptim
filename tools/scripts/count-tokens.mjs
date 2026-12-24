@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -526,6 +526,114 @@ export const HARNESSES = {
                 }
                 return { id, session: id, responses, own: null };
             });
+        },
+    },
+    'copilot-vscode': {
+        files() {
+            const inside = (dir) =>
+                existsSync(dir)
+                    ? readdirSync(dir).map((f) => path.join(dir, f))
+                    : [];
+            return editorUsers(['Code', 'Code - Insiders', 'VSCodium'])
+                .flatMap((user) => [
+                    ...inside(path.join(user, 'workspaceStorage')).map((w) =>
+                        path.join(w, 'chatSessions'),
+                    ),
+                    path.join(user, 'globalStorage', 'emptyWindowChatSessions'),
+                    path.join(user, 'globalStorage', 'transferredChatSessions'),
+                ])
+                .flatMap(inside)
+                .filter(
+                    (f) =>
+                        f.endsWith('.jsonl') ||
+                        (f.endsWith('.json') && !existsSync(`${f}l`)),
+                );
+        },
+        session: (file) => path.basename(file).replace(/\.jsonl?$/, ''),
+        beside: (file) =>
+            path.basename(path.dirname(file)) === 'chatSessions'
+                ? [path.join(file, '..', '..', 'workspace.json')]
+                : [],
+        read(text) {
+            let session = {};
+            // The log of changes; the older format is the object itself.
+            for (const line of text.split('\n').filter((l) => l.trim())) {
+                let entry;
+                try {
+                    entry = JSON.parse(line);
+                } catch {
+                    continue;
+                }
+                const { kind, k, v, i } = entry;
+                if (kind === undefined) session = entry;
+                else if (kind === 0) session = v;
+                else {
+                    const parent = k
+                        .slice(0, -1)
+                        .reduce((at, n) => at[n], session);
+                    const last = k.at(-1);
+                    if (kind === 1) parent[last] = v;
+                    else if (kind === 3) delete parent[last];
+                    else
+                        parent[last] = [
+                            ...(parent[last] ?? []).slice(0, i),
+                            ...(v ?? []),
+                        ];
+                }
+            }
+            const named = (name = '') => {
+                const model = name.split('/').at(-1);
+                return model.startsWith('claude-')
+                    ? model.replaceAll('.', '-')
+                    : model;
+            };
+            const none = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+            const responses = new Map();
+            for (const r of session.requests ?? []) {
+                const about = r.result?.metadata ?? {};
+                const picked = named(r.modelId);
+                const model =
+                    (picked === 'auto' ? '' : picked) ||
+                    named(about.resolvedModel) ||
+                    named(session.inputState?.selectedModel?.identifier);
+                const rounds = about.toolCallRounds ?? [];
+                for (const { id } of rounds)
+                    responses.set(id, { model, calls: 1, ...none });
+                const parts = r.response ?? [];
+                if (!rounds.length && parts.length)
+                    responses.set(r.responseId, { model, calls: 1, ...none });
+                // Each subagent counts as one call: how many it made isn't recorded.
+                for (const { toolSpecificData: data, toolCallId } of parts)
+                    if (data?.kind === 'subagent')
+                        responses.set(toolCallId, {
+                            model: named(data.modelId),
+                            calls: 1,
+                            ...none,
+                        });
+                const totals = r.modelTotals?.map((t) => ({
+                    model: named(t.model),
+                    input:
+                        t.inputTokens < t.cachedTokens
+                            ? t.inputTokens
+                            : t.inputTokens - t.cachedTokens,
+                    output: t.outputTokens,
+                    cache_read: t.cachedTokens,
+                })) ?? [
+                    {
+                        model,
+                        input: r.promptTokens || about.promptTokens || 0,
+                        output: r.completionTokens || about.outputTokens || 0,
+                    },
+                ];
+                for (const [n, sum] of totals.entries())
+                    if (sum.input || sum.output || sum.cache_read)
+                        responses.set(`${r.requestId} ${n}`, {
+                            calls: 0,
+                            ...none,
+                            ...sum,
+                        });
+            }
+            return { responses, own: null };
         },
     },
     goose: {
