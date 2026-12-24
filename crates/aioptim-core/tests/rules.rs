@@ -366,6 +366,46 @@ fn a_slow_command_is_named_after_the_part_that_works() {
     }
 }
 
+/// Each piece of shell in front of the command, alone and after each other piece: a list of whole
+/// lines only covers the lines someone thought of.
+#[test]
+fn what_comes_before_a_slow_command_does_not_hide_it() {
+    let before = [
+        "cd app && ",
+        "cat a.txt | head -3; ",
+        "X=$(pwd)/bin ",
+        "X=\"$(cat 'a b' | wc -l) $Y\" ",
+        "timeout 60 ",
+        "echo \"it's (1\" >> log 2>&1; ",
+        "D=$(cd \"$(dirname x)\" && pwd); ",
+        "cat > m.txt <<'EOF'\ndon't $(stop\nEOF\n",
+        "# don't (stop\n",
+        "[[ -f x ]] && ",
+        "if true; then ",
+        "(cd app; ls) && ",
+    ];
+    let mut lines = vec![];
+    for a in before {
+        lines.push(a.to_owned());
+        for b in before {
+            lines.push(format!("{a}{b}"));
+        }
+    }
+    let m = Machine::new();
+    m.twice(|t| {
+        for line in &lines {
+            t.bash(&format!("{line}pnpm vitest run"), 100, "ok");
+        }
+    });
+    let titles: Vec<_> = m
+        .findings(RuleId::SlowCommand)
+        .into_iter()
+        .map(|f| (f.title, f.evidence[0].label.clone()))
+        .collect();
+    let all = format!("ran {}×, 100s each", lines.len());
+    assert_eq!(titles, [("Run less with `pnpm vitest`".to_owned(), all)]);
+}
+
 #[test]
 fn waiting_for_another_job_is_not_a_slow_command() {
     for line in [

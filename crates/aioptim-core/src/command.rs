@@ -33,7 +33,7 @@ const NESTED: &[&str] = &[
 const LIGHT: &[&str] = &[
     "cat", "ls", "grep", "rg", "find", "sed", "awk", "head", "tail", "nl", "less", "tree", "wc",
     "diff", "sort", "uniq", "cut", "jq", "rm", "cp", "mv", "touch", "chmod", "printf", "which",
-    "pwd", "kill", "pgrep", "ps", "wait", "ln",
+    "pwd", "dirname", "basename", "realpath", "readlink", "kill", "pgrep", "ps", "wait", "ln",
 ];
 /// Formatters take a second; what follows them on the line takes the time.
 const FORMATTERS: &[&str] = &["cargo fmt", "rustfmt", "gofmt", "prettier"];
