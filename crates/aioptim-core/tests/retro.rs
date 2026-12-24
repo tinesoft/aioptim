@@ -106,6 +106,22 @@ fn it_sends_findings_agent_files_and_excerpts_and_says_how_much() {
 }
 
 #[test]
+fn a_secret_that_a_rule_quotes_is_not_sent_in_half() {
+    let m = Machine::new();
+    let host = "x".repeat(125);
+    m.twice(|t| {
+        for _ in 0..3 {
+            t.fail("deploy", 1, &format!("error: {host} {SECRET} is refused"));
+        }
+        // What a terminal doesn't show must not hide it either.
+        t.prompt(&SECRET.replace("mRt4", "m\0Rt4")).calls(1);
+    });
+    let (_, request) = prepare(&m);
+    assert!(request.data.contains("retry-loop"), "{}", request.data);
+    assert!(!request.data.contains("hJ7qX2"), "{}", request.data);
+}
+
+#[test]
 fn no_secret_is_sent_and_the_total_is_capped() {
     let m = Machine::new();
     m.write(

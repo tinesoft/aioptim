@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use diffy::Line;
 use serde::Serialize;
 
-use crate::redact::{redact, secrets, MARK};
+use crate::redact::redact_lines;
 
 /// One file that a fix or an undo changes.
 #[derive(Debug, Clone, Serialize)]
@@ -62,7 +62,7 @@ pub(super) fn lines(now: Option<&[u8]>, then: Option<&[u8]>) -> Vec<DiffLine> {
     let text =
         |bytes: Option<&[u8]>| String::from_utf8_lossy(bytes.unwrap_or_default()).into_owned();
     let (now, then) = (text(now), text(then));
-    let (old, new) = (shown(&now), shown(&then));
+    let (old, new) = (redact_lines(&now), redact_lines(&then));
     let patch = diffy::create_patch(&now, &then);
     let mut out = vec![];
     // The next line of each side.
@@ -96,24 +96,4 @@ pub(super) fn lines(now: Option<&[u8]>, then: Option<&[u8]>) -> Vec<DiffLine> {
         out.push(DiffLine::Skip);
     }
     out
-}
-
-/// The lines of a file without its secrets, one for each: a secret can span several, such as a
-/// private key.
-fn shown(text: &str) -> Vec<String> {
-    let secrets = secrets(text);
-    let mut at = 0;
-    text.split_inclusive('\n')
-        .map(|line| {
-            let (start, end) = (at, at + line.len());
-            at = end;
-            let line = line.trim_end_matches(['\n', '\r']);
-            let safe = redact(line);
-            let hidden = secrets.iter().any(|s| s.start < end && s.end > start);
-            if hidden && *safe == *line && !line.is_empty() {
-                return MARK.to_owned();
-            }
-            safe.into_owned()
-        })
-        .collect()
 }

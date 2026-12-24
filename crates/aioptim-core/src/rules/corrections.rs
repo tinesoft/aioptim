@@ -11,6 +11,7 @@ use regex::Regex;
 
 use super::{Hit, RuleId, Timeline};
 use crate::model::{estimate_tokens, Event};
+use crate::redact::redact;
 
 /// Lines in a block that counts as pasted.
 const BLOCK: usize = 10;
@@ -32,6 +33,8 @@ pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
             Event::Prompt {
                 text: Some(text), ..
             } => {
+                // Before it is cut: half a secret isn't recognised.
+                let text = &*redact(text);
                 // The first prompt gives the task: there is nothing to correct yet.
                 if answered {
                     for sentence in sentences(text).filter(|s| corrects(s)) {

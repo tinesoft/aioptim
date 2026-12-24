@@ -44,6 +44,8 @@ use std::sync::OnceLock;
 use aho_corasick::AhoCorasick;
 use regex::Regex;
 
+use crate::Env;
+
 /// The marker that replaces a secret, after its kept vendor prefix.
 pub const MARK: &str = "…████████";
 
@@ -91,7 +93,12 @@ const fn rule(
     }
 }
 
-/// In priority order: on overlap, the earlier rule wins.
+/// What may stand before a token, besides a word's edge: an escaped line end or tab, as in JSON,
+/// the end of a colour code, or an escaped character of an address. It takes the place of a `\b` at
+/// the start of a rule.
+const START: &str = r"(?:\b|\\[nrt]|\[[0-9;]*m|%[0-9A-Fa-f]{2})";
+
+/// In priority order: on overlap, the earlier rule's prefix is kept.
 const RULES: &[Rule] = &[
     // E (first, so nothing inside a key block wins over it).
     rule(
@@ -151,14 +158,14 @@ const RULES: &[Rule] = &[
     ),
     rule(
         "google_api_key",
-        r"\b(?P<p>AIza)[\w-]{35}\b",
+        r"\b(?P<p>AIza)[\w-]{35,}",
         &["aiza"],
         Check::Always,
     ),
     // B. Code hosts and package registries
     rule(
         "github_token",
-        r"\b(?P<p>gh[pousr]_)[A-Za-z0-9]{36}\b",
+        r"\b(?P<p>gh[pousr]_)[A-Za-z0-9]{36,}",
         &["ghp_", "gho_", "ghu_", "ghs_", "ghr_"],
         Check::Always,
     ),
@@ -232,13 +239,13 @@ const RULES: &[Rule] = &[
     ),
     rule(
         "slack_webhook",
-        r"(?P<p>hooks\.slack\.com/)(?:services|workflows|triggers)/[A-Za-z0-9+/]{43,56}",
+        r"(?P<p>hooks\.slack\.com/)(?:services|workflows|triggers)/[A-Za-z0-9+/]{43,}",
         &["hooks.slack.com"],
         Check::Always,
     ),
     rule(
         "stripe",
-        r"\b(?P<p>[rs]k_(?:test|live|prod)_)[A-Za-z0-9]{10,99}\b",
+        r"\b(?P<p>[rs]k_(?:test|live|prod)_)[A-Za-z0-9]{10,}",
         &[
             "sk_test_", "sk_live_", "sk_prod_", "rk_test_", "rk_live_", "rk_prod_",
         ],
@@ -246,7 +253,7 @@ const RULES: &[Rule] = &[
     ),
     rule(
         "sendgrid",
-        r"\b(?P<p>SG\.)[\w-]{22}\.[\w-]{43}\b",
+        r"\b(?P<p>SG\.)[\w-]{22}\.[\w-]{43,}",
         &["sg."],
         Check::Always,
     ),
@@ -279,19 +286,31 @@ const RULES: &[Rule] = &[
     ),
     rule(
         "url_credentials",
-        r"\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@]{1,64}:(?P<s>[^\s:/@]{3,128})@",
+        r"\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@]{0,64}:(?P<s>[^\s/]{3,1000})@",
         &["://"],
         Check::NotPlaceholder,
     ),
     rule(
         "auth_header",
-        r"(?i)\b(?:authorization\s*[:=]\s*(?:bearer|basic|token)|bearer)\s+(?P<s>[\w.~+/=-]{16,})",
+        r#"(?i)\b(?:authorization(?:\\*["'`])?\s*[:=]\s*(?:\\*["'`])?(?:bearer|basic|token)|bearer)\s+(?P<s>[\w.~+/=-]{16,})"#,
         &["bearer", "authorization"],
         Check::NotPlaceholder,
     ),
     rule(
+        "curl_user",
+        r#"\bcurl\b(?:[^\n|;]|\\\n)*?(?:\s-u|\s--user)[ =]?["']?[^\s:"'$]{1,100}:(?P<s>[^\s"']{3,})"#,
+        &["curl"],
+        Check::NotPlaceholder,
+    ),
+    rule(
+        "option",
+        r#"(?i)\s--[a-z-]{0,40}(?:token|secret|passw(?:or)?d|pwd|(?:api|access|private)-?key)\s+["'`]?(?P<s>[^\s"'`;,]{10,})"#,
+        &["token", "secret", "passw", "pwd", "key"],
+        Check::Random(3.0),
+    ),
+    rule(
         "generic_assignment",
-        r#"(?i)\b(?P<k>[A-Z0-9_.-]{0,40}(?:key|secret|token|passw(?:or)?d|pwd|credentials?|auth)[A-Z0-9_.-]{0,20})["']?\s*(?:=>|:=|=|:)\s*["'`]?(?P<s>[^\s"'`;,]{10,200})"#,
+        r#"(?i)\b(?P<k>[A-Z0-9_.-]{0,100}(?:key|secret|token|passw(?:or)?d|pwd|credentials?|auth)[A-Z0-9_.-]{0,60})(?:\\*["'])?\s*(?:=>|:=|=|:)\s*(?:\\*["'`])?(?P<s>[^\s"'`;,]{10,})"#,
         &[
             "key",
             "secret",
@@ -332,7 +351,13 @@ fn compiled() -> &'static Compiled {
             keyword_rule,
             regexes: RULES
                 .iter()
-                .map(|r| Regex::new(r.re).unwrap_or_else(|e| panic!("rule {}: {e}", r.id)))
+                .map(|r| {
+                    let re = match r.re.strip_prefix(r"\b(?P<p>") {
+                        Some(rest) => format!("{START}(?P<p>{rest}"),
+                        None => r.re.to_owned(),
+                    };
+                    Regex::new(&re).unwrap_or_else(|e| panic!("rule {}: {e}", r.id))
+                })
                 .collect(),
             dotenv: Regex::new(r"^\s*(?:export\s+)?$").expect("dotenv regex"),
         }
@@ -347,14 +372,46 @@ struct Span {
     keep: usize,
 }
 
-/// The byte ranges of every secret [`redact`] would replace in `text`, sorted: what the reader
-/// styles once the user reveals a session.
-pub fn secrets(text: &str) -> Vec<std::ops::Range<usize>> {
-    spans(text).into_iter().map(|s| s.start..s.end).collect()
+impl Span {
+    /// What is shown of it, before the mark.
+    fn prefix<'a>(&self, text: &'a str) -> &'a str {
+        match self.keep {
+            0 => NO_PREFIX,
+            keep => &text[self.start..self.start + keep],
+        }
+    }
 }
 
-/// The secrets in `text`, sorted, none overlapping.
+/// The secrets in `text`, sorted, none overlapping. Characters that don't show, such as a zero byte
+/// inside a token, don't hide it.
 fn spans(text: &str) -> Vec<Span> {
+    let hidden = |c: char| {
+        c.is_control() && !matches!(c, '\n' | '\r' | '\t')
+            || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{feff}')
+    };
+    if !text.contains(hidden) {
+        return find(text);
+    }
+    let mut shown = String::with_capacity(text.len());
+    // Where each byte of `shown` is in `text`.
+    let mut at = vec![];
+    for (i, c) in text.char_indices().filter(|(_, c)| !hidden(*c)) {
+        shown.push(c);
+        at.extend(i..i + c.len_utf8());
+    }
+    let back = |s: Span| Span {
+        start: at[s.start],
+        end: at[s.end - 1] + 1,
+        keep: match s.keep {
+            0 => 0,
+            keep => at[s.start + keep - 1] + 1 - at[s.start],
+        },
+        ..s
+    };
+    find(&shown).into_iter().map(back).collect()
+}
+
+fn find(text: &str) -> Vec<Span> {
     let c = compiled();
     let mut candidates = vec![false; RULES.len()];
     for m in c.keywords.find_overlapping_iter(text) {
@@ -362,13 +419,24 @@ fn spans(text: &str) -> Vec<Span> {
     }
     let mut spans = Vec::new();
     for (i, rule) in RULES.iter().enumerate().filter(|(i, _)| candidates[*i]) {
-        for caps in c.regexes[i].captures_iter(text) {
-            let secret = caps
-                .name("s")
-                .unwrap_or_else(|| caps.get(0).expect("group 0"));
+        let mut at = 0;
+        while let Some(caps) = c.regexes[i].captures_at(text, at) {
+            let whole = caps.get(0).expect("group 0");
+            let secret = caps.name("s").unwrap_or(whole);
             let keep = caps.name("p").map_or(0, |p| p.end() - secret.start());
-            if secret.as_str().contains('█') || !passes(rule, &caps, secret.as_str(), keep, text, c)
-            {
+            if let Some(rest) = secret.as_str().strip_prefix(NO_PREFIX) {
+                if let Some(rest) = rest.strip_prefix(MARK) {
+                    at = secret.end() - rest.len(); // it is replaced already
+                    continue;
+                }
+            }
+            if !passes(rule, &caps, secret.as_str(), keep, text, c) {
+                // What it holds can still be a secret, as in `max_tokens=…&key=…`.
+                let first = text[whole.start()..]
+                    .chars()
+                    .next()
+                    .map_or(1, char::len_utf8);
+                at = secret.start().max(whole.start() + first);
                 continue;
             }
             spans.push(Span {
@@ -377,21 +445,58 @@ fn spans(text: &str) -> Vec<Span> {
                 end: secret.end(),
                 keep,
             });
+            at = whole.end();
         }
     }
-    // Earlier rules win; then drop every span that overlaps one already taken.
+    // Spans that overlap become one, so nothing of either is left. The earlier rule knows its
+    // prefix best.
     spans.sort_by_key(|s| (s.rule, s.start));
     let mut taken: Vec<Span> = Vec::new();
-    for span in spans {
-        if taken
-            .iter()
-            .all(|t| span.end <= t.start || t.end <= span.start)
-        {
-            taken.push(span);
+    for mut span in spans {
+        let apart = |t: &Span| span.end <= t.start || t.end <= span.start;
+        let (rest, over): (Vec<Span>, Vec<Span>) = taken.into_iter().partition(apart);
+        taken = rest;
+        for t in over.into_iter().rev() {
+            span = Span {
+                keep: if t.start <= span.start { t.keep } else { 0 },
+                rule: t.rule,
+                start: span.start.min(t.start),
+                end: span.end.max(t.end),
+            };
         }
+        taken.push(span);
     }
     taken.sort_by_key(|s| s.start);
     taken
+}
+
+/// The lines of `text` without its secrets, one for each: a secret can span several, such as a
+/// private key.
+pub fn redact_lines(text: &str) -> Vec<String> {
+    let secrets = spans(text);
+    let mut start = 0;
+    text.split_inclusive('\n')
+        .map(|line| {
+            let line_start = start;
+            start += line.len();
+            let end = line_start + line.trim_end_matches(['\n', '\r']).len();
+            let mut out = String::new();
+            let mut at = line_start;
+            for s in secrets
+                .iter()
+                .filter(|s| s.start < end && s.end > line_start)
+            {
+                if s.start >= line_start {
+                    out.push_str(&text[at..s.start]);
+                    out.push_str(s.prefix(text));
+                }
+                out.push_str(MARK);
+                at = s.end.min(end);
+            }
+            out.push_str(&text[at..end]);
+            out
+        })
+        .collect()
 }
 
 /// Replaces every secret in `text` with `<prefix>…████████`. Idempotent; borrows when nothing
@@ -405,16 +510,38 @@ pub fn redact(text: &str) -> Cow<'_, str> {
     let mut at = 0;
     for s in taken {
         out.push_str(&text[at..s.start]);
-        out.push_str(if s.keep == 0 {
-            NO_PREFIX
-        } else {
-            &text[s.start..s.start + s.keep]
-        });
+        out.push_str(s.prefix(text));
         out.push_str(MARK);
         at = s.end;
     }
     out.push_str(&text[at..]);
     Cow::Owned(out)
+}
+
+/// Makes text safe to leave the machine, in a report or a retro.
+pub struct Shareable {
+    home: String,
+}
+
+impl Shareable {
+    pub fn new(env: &Env) -> Shareable {
+        Shareable {
+            home: env.home().display().to_string(),
+        }
+    }
+
+    /// Without secrets, control characters and the user's home folder. Lines stay. Give the whole
+    /// text, and cut it after: half a secret isn't recognised.
+    pub fn text(&self, text: &str) -> String {
+        let safe = redact(text);
+        let safe = match self.home.len() {
+            0 | 1 => safe.into_owned(),
+            _ => safe.replace(&self.home, "~"),
+        };
+        safe.chars()
+            .filter(|c| *c == '\n' || !c.is_control())
+            .collect()
+    }
 }
 
 fn passes(
@@ -471,7 +598,6 @@ fn entropy(value: &str) -> f64 {
 fn is_placeholder(value: &str) -> bool {
     const STARTS: &[&str] = &[
         "$",
-        "%",
         "<",
         "{{",
         "process.env",
@@ -503,7 +629,13 @@ fn is_placeholder(value: &str) -> bool {
         "token",
     ];
     let v = value.to_lowercase();
-    STARTS.iter().any(|s| v.starts_with(s))
+    // `%NAME%` or `%(name)s`, but not the `%21` that starts a password in an address.
+    let variable = v.strip_prefix('%').is_some_and(|rest| {
+        let escaped = rest.len() > 1 && rest.bytes().take(2).all(|b| b.is_ascii_hexdigit());
+        !escaped || rest.ends_with('%')
+    });
+    variable
+        || STARTS.iter().any(|s| v.starts_with(s))
         || CONTAINS.iter().any(|s| v.contains(s))
         || EQUALS.contains(&v.as_str())
         || v.find('<').is_some_and(|i| v[i..].contains('>'))

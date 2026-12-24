@@ -9,6 +9,7 @@ use regex::Regex;
 use super::{Hit, RuleId, Timeline, Waste};
 use crate::command;
 use crate::model::{Outcome, ToolKind};
+use crate::redact::redact;
 
 const MIN_FAILURES: usize = 3;
 
@@ -81,8 +82,8 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
 }
 
 /// The line that says what went wrong: without the parts that change on every run, to compare,
-/// and as it is, to show. `None` when
-/// the command only returned a non-zero exit code: `grep` finding nothing is not an error.
+/// and as it is, to show: without secrets, because one that is cut isn't recognised any more. `None`
+/// when the command only returned a non-zero exit code: `grep` finding nothing is not an error.
 fn signature(text: &str) -> Option<(String, String)> {
     static RES: OnceLock<[Regex; 3]> = OnceLock::new();
     let [telling, vague, varying] = RES.get_or_init(|| {
@@ -93,6 +94,7 @@ fn signature(text: &str) -> Option<(String, String)> {
         ]
         .map(|re| Regex::new(re).expect("a valid pattern"))
     });
+    let text = redact(text);
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim)

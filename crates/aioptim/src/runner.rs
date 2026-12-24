@@ -303,13 +303,11 @@ fn read(from: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>>
 
 /// The last line of what a harness printed, for an error message.
 fn last_line(text: &str) -> String {
+    // Whole, because half a secret isn't recognised.
+    let text = aioptim_core::redact::redact(text);
     let line = text.lines().rev().find(|l| !l.trim().is_empty());
-    let line: String = line
-        .unwrap_or("it printed nothing")
-        .chars()
-        .take(300)
-        .collect();
-    aioptim_core::redact::redact(&line).into_owned()
+    let line = line.unwrap_or("it printed nothing");
+    line.chars().take(300).collect()
 }
 
 /// `Ok(None)` when there is no answer.

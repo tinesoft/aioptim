@@ -10,7 +10,7 @@ use super::{is_sent, RetroRequest, Sent};
 use crate::db::{Db, SessionRow};
 use crate::findings::{clip, Filter, ProjectReport, Reader};
 use crate::model::{estimate_tokens, Event, HarnessId, Outcome, Session};
-use crate::redact::redact;
+use crate::redact::{redact, Shareable};
 use crate::rules::Hit;
 use crate::{setup, Env, Error, Result};
 
@@ -89,12 +89,12 @@ pub(super) fn prepare(
         .filter(|r| r.project == project.path)
         .filter(|r| filter.harnesses.is_empty() || filter.harnesses.contains(&r.harness))
         .collect();
-    let text = Text::new(env);
+    let safe = Shareable::new(env);
     let mut sent = Sent::default();
 
     let name = Path::new(&project.path).file_name();
     let mut data = Data {
-        project: text.short(&name.unwrap_or_default().to_string_lossy(), COMMAND),
+        project: short(&name.unwrap_or_default().to_string_lossy(), COMMAND, &safe),
         findings: vec![],
         files: agent_files(&project.path, &project.harnesses, &mut sent),
         sessions: vec![],
@@ -102,8 +102,8 @@ pub(super) fn prepare(
     let mut room = MAX_FINDINGS;
     for f in project.findings.iter().filter(|f| is_sent(f)) {
         let value = json!({
-            "id": f.id, "rule": f.rule.name(), "title": text.short(&f.title, PROMPT),
-            "why": text.short(&f.why, PROMPT), "fix": text.short(&f.fix.text, PROMPT),
+            "id": f.id, "rule": f.rule.name(), "title": short(&f.title, PROMPT, &safe),
+            "why": short(&f.why, PROMPT, &safe), "fix": short(&f.fix.text, PROMPT, &safe),
             "sessions": f.sessions, "possible": f.doubt,
         });
         let Some(left) = room.checked_sub(size(&value)) else {
@@ -128,7 +128,7 @@ pub(super) fn prepare(
             continue; // the harness has deleted it
         };
         let id = format!("s{}", data.sessions.len() + 1);
-        let value = excerpt(&id, session, hits, &text);
+        let value = excerpt(&id, session, hits, &safe);
         let Some(left) = room.checked_sub(size(&value) + 1) else {
             break;
         };
@@ -229,13 +229,13 @@ fn agent_files(project: &str, harnesses: &[HarnessId], sent: &mut Sent) -> Vec<V
 }
 
 /// What of a session is worth judging.
-fn excerpt(id: &str, session: &Session, hits: &[Hit], text: &Text) -> Value {
+fn excerpt(id: &str, session: &Session, hits: &[Hit], safe: &Shareable) -> Value {
     let mut prompts = vec![];
     let mut failed = vec![];
     for event in &session.events {
         match event {
             Event::Prompt { text: Some(t), .. } if prompts.len() < PROMPTS => {
-                prompts.push(text.short(t, PROMPT));
+                prompts.push(short(t, PROMPT, safe));
             }
             Event::Tool(tool)
                 if matches!(tool.outcome, Outcome::Failed | Outcome::Rejected)
@@ -243,8 +243,8 @@ fn excerpt(id: &str, session: &Session, hits: &[Hit], text: &Text) -> Value {
             {
                 let what = tool.command.as_deref().unwrap_or(&tool.name);
                 failed.push(json!({
-                    "ran": text.short(what, COMMAND),
-                    "error": tool.error.as_deref().map(|e| text.short(e, ERROR)),
+                    "ran": short(what, COMMAND, safe),
+                    "error": tool.error.as_deref().map(|e| short(e, ERROR, safe)),
                 }));
             }
             _ => {}
@@ -254,10 +254,10 @@ fn excerpt(id: &str, session: &Session, hits: &[Hit], text: &Text) -> Value {
     let turns = turns.filter(|e| matches!(e, Event::Prompt { .. })).count();
     let mut notes = vec![];
     for hit in hits.iter().take(NOTES) {
-        let subject = text.short(&hit.subject, COMMAND);
+        let subject = short(&hit.subject, COMMAND, safe);
         let mut note = format!("{}: {subject}, {}", hit.rule.name(), hit.label);
         if let Some(detail) = &hit.detail {
-            note = format!("{note}: {}", text.short(detail, ERROR));
+            note = format!("{note}: {}", short(detail, ERROR, safe));
         }
         notes.push(note);
     }
@@ -269,32 +269,9 @@ fn excerpt(id: &str, session: &Session, hits: &[Hit], text: &Text) -> Value {
     })
 }
 
-/// Makes text safe to send.
-struct Text {
-    home: String,
-}
-
-impl Text {
-    fn new(env: &Env) -> Text {
-        Text {
-            home: env.home().display().to_string(),
-        }
-    }
-
-    /// Without secrets, control characters and the user's home folder, and at most `max` long. It
-    /// is redacted whole: a secret cut in half isn't recognised.
-    fn short(&self, text: &str, max: usize) -> String {
-        let safe = redact(text);
-        let safe = match self.home.len() {
-            0 | 1 => safe.into_owned(),
-            _ => safe.replace(&self.home, "~"),
-        };
-        let safe: String = safe
-            .chars()
-            .filter(|c| *c == '\n' || !c.is_control())
-            .collect();
-        clip(safe.trim(), max)
-    }
+/// The start of a text, safe to send.
+fn short(text: &str, max: usize, safe: &Shareable) -> String {
+    clip(safe.text(text).trim(), max)
 }
 
 /// Words in a row that make a quote.

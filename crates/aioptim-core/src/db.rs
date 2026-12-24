@@ -15,7 +15,7 @@ use crate::rules::{Found, RuleId, Waste};
 use crate::Result;
 
 /// Bump when an adapter or a rule reads a session differently: every store file is read again.
-const READER_VERSION: i64 = 8;
+const READER_VERSION: i64 = 9;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS files (

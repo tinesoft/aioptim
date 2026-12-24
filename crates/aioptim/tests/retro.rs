@@ -259,6 +259,9 @@ fn an_answer_after_a_tool_or_a_failure_is_thrown_away() {
     let tool = json!({"type": "tool_use", "part": {"tool": "bash"}});
     let error = json!({"type": "result", "is_error": true, "result": "Not signed in"});
     let wrong = "it isn't what was asked for";
+    let secret = "sk-ant-api03-hJ7qX2vL9mRt4WbZhJ7qX2vL9mRt4WbZ";
+    let refused = format!("bad key {}{secret}", ".".repeat(270));
+    let refused = json!({"type": "result", "is_error": true, "result": refused});
     for (harness, name, output, code, says) in [
         (
             HarnessId::Cdx,
@@ -290,10 +293,13 @@ fn an_answer_after_a_tool_or_a_failure_is_thrown_away() {
             "it went wrong",
         ),
         (HarnessId::Cla, "claude", claude(wrong), 0, "holds no JSON"),
+        // The limit on the length of an error is in the middle of the key.
+        (HarnessId::Cla, "claude", refused.to_string(), 1, "bad key"),
     ] {
         f.harness(name, "1.0.0", &output, code);
         let (ok, shown) = f.retro(Some(harness), "y\n");
         assert!(!ok && shown.contains(says), "{says:?}: {shown}");
+        assert!(!shown.contains("hJ7q"), "{shown}");
         assert!(!f.m.data.path().join("retros").exists());
     }
 }

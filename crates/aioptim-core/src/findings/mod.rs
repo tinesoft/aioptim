@@ -582,6 +582,8 @@ impl<'a> Scope<'a> {
             .filter(|a| a.failed() && a.is_line())
             .and_then(|a| stronger(rule, &said, &a.files));
         let fix = next.unwrap_or(said.fix);
+        // Whatever a rule put in them.
+        let [title, why] = [said.title, said.why].map(|text| redact(&text).into_owned());
         Finding {
             id,
             retro: None,
@@ -590,9 +592,9 @@ impl<'a> Scope<'a> {
             group: rule.group(),
             project: self.path.to_owned(),
             global: self.global,
-            fix: fix.finish(&said.title, &said.why),
-            title: said.title,
-            why: said.why,
+            fix: fix.finish(&title, &why),
+            title,
+            why,
             possible: said.possible,
             doubt: said.possible,
             sessions: roots(seen),
@@ -926,7 +928,7 @@ fn evidence(row: &SessionRow, title: Option<&str>, label: String) -> Evidence {
         session: row.session.clone(),
         date: row.updated,
         title: title.map(|t| clip(&redact(t), MAX_TITLE)),
-        label,
+        label: redact(&label).into_owned(),
     }
 }
 

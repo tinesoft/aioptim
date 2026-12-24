@@ -238,6 +238,65 @@ fn secrets_never_reach_a_report_or_the_database() {
     assert!(!text.contains("hJ7qX2vL9mRt4WbZ"), "{text}");
 }
 
+/// The body of a private key, which only its first line gives away.
+const KEY_BODY: &str = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC";
+
+fn private_key() -> String {
+    let body = format!("{KEY_BODY}\n").repeat(14);
+    format!("-----BEGIN PRIVATE KEY-----\n{body}-----END PRIVATE KEY-----\n")
+}
+
+#[test]
+fn a_secret_is_replaced_before_a_text_is_cut() {
+    let m = Machine::new();
+    let secret = "sk-ant-api03-hJ7qX2vL9mRt4WbZhJ7qX2vL9mRt4WbZ";
+    let host = "x".repeat(125);
+    m.twice(|t| {
+        for _ in 0..3 {
+            t.fail("deploy", 1, &format!("error: {host} {secret} is refused"));
+        }
+        t.calls(1);
+        // A sentence ends at a dot, and a pasted block starts anywhere.
+        t.prompt("Don't connect to postgres://shop:pq7.Zr91xKv@db with the staging database");
+        t.calls(1);
+    });
+    for id in ["p1", "p2", "p3"] {
+        let mut t = m.session(id);
+        t.prompt(&private_key()).calls(1).save(m.home.path());
+    }
+    let shown = serde_json::to_string(&m.report()).unwrap();
+    assert!(shown.contains("retry-loop") && shown.contains("repeated-correction"));
+    for part in ["hJ7qX2", "pq7", KEY_BODY] {
+        assert!(!shown.contains(part), "{part}: {shown}");
+    }
+}
+
+#[test]
+fn a_private_key_in_an_agent_file_is_in_no_part_of_a_fix() {
+    let m = Machine::new();
+    // The same lines in two files, and a long section with the key past the lines that are shown.
+    let lines = "Run `npm run build` in `src/api` first.\n".repeat(16);
+    let text = format!(
+        "# Shop\n\n## Deploy with sk-ant-api03-hJ7qX2vL9mRt4WbZhJ7qX2vL9mRt4WbZ\n\n{lines}{}",
+        private_key()
+    );
+    let filler = "Prices are in cents, and never in euros or dollars.\n".repeat(120);
+    m.write("CLAUDE.md", &format!("{text}\n## Prices\n\n{filler}"));
+    m.write(".claude/CLAUDE.md", &private_key());
+    m.write("src/api/a.rs", "");
+    m.times(10, |t| {
+        t.edit("lib/b.rs").calls(1);
+    });
+    let findings = m.only().findings;
+    let rules: Vec<_> = findings.iter().map(|f| f.rule).collect();
+    assert!(rules.contains(&RuleId::Duplicate), "{rules:?}");
+    assert!(rules.contains(&RuleId::Sprawl), "{rules:?}");
+    let shown = serde_json::to_string(&findings).unwrap();
+    for part in ["hJ7qX2", KEY_BODY] {
+        assert!(!shown.contains(part), "{part}: {shown}");
+    }
+}
+
 #[test]
 fn a_change_with_a_secret_in_it_is_left_to_the_user() {
     let secret = "sk-ant-api03-hJ7qX2vL9mRt4WbZhJ7qX2vL9mRt4WbZ";

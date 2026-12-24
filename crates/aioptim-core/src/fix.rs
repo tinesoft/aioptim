@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::estimate_tokens;
-use crate::redact::redact;
+use crate::redact::{redact, redact_lines};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -117,6 +117,22 @@ impl Change {
     }
 }
 
+impl Change {
+    /// The texts it writes or removes, each whole: a secret can span several lines.
+    fn texts(&self) -> Vec<String> {
+        match self {
+            Change::InsertUnder { lines, .. } | Change::Append { lines } => vec![lines.join("\n")],
+            Change::ReplaceLines { old, new, .. } => vec![old.join("\n"), new.join("\n")],
+            Change::CreateFile { text } => vec![text.clone()],
+            Change::RemoveKey { path } => vec![key(path, "")],
+            Change::SetKey { path, value } | Change::AddToList { path, value } => {
+                vec![key(path, value)]
+            }
+            Change::SetFrontMatter { key, value } => vec![format!("{key}: {value}")],
+        }
+    }
+}
+
 fn key(path: &[String], value: &str) -> String {
     format!("{}: {value}", path.join("."))
 }
@@ -192,15 +208,24 @@ impl Fix {
         if !self.edits.is_empty() {
             self.diff = self.lines();
         }
-        let mut secret = self.edits.iter().any(|e| {
-            serde_json::to_string(e).is_ok_and(|text| matches!(redact(&text), t if *t != *text))
-        });
-        for change in &mut self.diff {
-            let (LineChange::Add(line) | LineChange::Remove(line)) = change;
-            let safe = redact(line);
-            if *safe != **line {
-                secret = true;
-                *line = safe.into_owned();
+        self.text = redact(&self.text).into_owned();
+        self.target = self.target.map(|t| redact(&t).into_owned());
+        let texts = self.edits.iter().flat_map(|e| e.change.texts());
+        let mut secret = texts.into_iter().any(|text| *redact(&text) != *text);
+        // All that is added, then all that is removed: a secret can span several lines.
+        for added in [true, false] {
+            let mut side: Vec<&mut String> = (self.diff.iter_mut())
+                .filter_map(|change| match change {
+                    LineChange::Add(line) if added => Some(line),
+                    LineChange::Remove(line) if !added => Some(line),
+                    _ => None,
+                })
+                .collect();
+            let text: Vec<&str> = side.iter().map(|l| l.as_str()).collect();
+            let safe = redact_lines(&text.join("\n"));
+            for (line, safe) in side.iter_mut().zip(safe) {
+                secret |= safe != **line;
+                **line = safe;
             }
         }
         if secret {

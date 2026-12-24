@@ -82,6 +82,38 @@ fn excerpts_are_there_only_on_request_and_secrets_never() {
 }
 
 #[test]
+fn a_private_key_or_a_split_token_is_in_no_output() {
+    let m = machine();
+    let body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n".repeat(4);
+    let key = format!("-----BEGIN PRIVATE KEY-----\n{body}-----END PRIVATE KEY-----\n");
+    write(&m.project().join("CLAUDE.md"), &key);
+    write(&m.project().join(".claude/CLAUDE.md"), &key);
+    for id in ["c1", "c2"] {
+        let mut t = Transcript::new(id, &m.project(), 1);
+        // What a terminal doesn't show must not hide the token either.
+        let split = SECRET.replace("mRt4", "m\0Rt4");
+        for _ in 0..3 {
+            t.fail("make api", 9, &format!("error: {split}"));
+        }
+        t.save(m.home.path());
+    }
+    let mut all = vec![
+        m.ok(&["findings"]),
+        m.ok(&["findings", "--json"]),
+        m.ok(&["report", ".", "--evidence"]),
+    ];
+    for format in ["html", "md", "json"] {
+        all.push(written(&m, &[".", "--evidence", "--format", format]).1);
+    }
+    assert!(all[0].contains("Keep one copy"), "{}", all[0]);
+    for text in all {
+        for part in ["MIIEvQ", "hJ7qX2vL9m"] {
+            assert!(!text.contains(part), "{part}: {text}");
+        }
+    }
+}
+
+#[test]
 fn a_repeated_correction_is_reported_without_its_words() {
     let m = Machine::new();
     for id in ["c1", "c2", "c3"] {

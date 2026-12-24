@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use aioptim_core::redact::redact;
+use aioptim_core::redact::Shareable;
 use aioptim_core::{AppliedFix, Env, Finding, Impact, LineChange, ProjectReport, Verdict};
 use chrono::{DateTime, Local, Utc};
 use serde_json::{json, Value};
@@ -105,7 +105,7 @@ impl Contents<'_> {
 
 /// What the formats share.
 struct Report {
-    safe: Safe,
+    safe: Shareable,
     title: String,
     facts: String,
     findings: Vec<Finding>,
@@ -138,9 +138,7 @@ impl Report {
             ),
         };
         Report {
-            safe: Safe {
-                home: env.home().display().to_string(),
-            },
+            safe: Shareable::new(env),
             title: match c.global {
                 true => "What to change in the global setup".to_owned(),
                 false => format!("What to change in {}", c.name()),
@@ -228,27 +226,10 @@ fn diff(f: &Finding) -> impl Iterator<Item = (char, &str)> {
     })
 }
 
-struct Safe {
-    home: String,
-}
-
-impl Safe {
-    /// Without secrets, control characters and the user's home folder. Lines stay.
-    fn text(&self, text: &str) -> String {
-        let text = redact(text);
-        let text = match self.home.len() {
-            0 | 1 => text.into_owned(),
-            _ => text.replace(&self.home, "~"),
-        };
-        text.chars()
-            .filter(|c| *c == '\n' || !c.is_control())
-            .collect()
-    }
-
-    fn line(&self, text: &str) -> String {
-        let text = self.text(text);
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
-    }
+/// Text on one line, safe to share.
+fn one_line(safe: &Shareable, text: &str) -> String {
+    let text = safe.text(text);
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The pieces of a line, and whether each stands between backquotes. A backquote without another
@@ -308,7 +289,7 @@ fn escaped(text: &str) -> String {
 
 fn html(r: &Report) -> String {
     let line = |text: &str| -> String {
-        let text = r.safe.line(text);
+        let text = one_line(&r.safe, text);
         let pieces = pieces(&text).into_iter();
         pieces
             .map(|(code, text)| match code {
@@ -317,7 +298,7 @@ fn html(r: &Report) -> String {
             })
             .collect()
     };
-    let title = escaped(&r.safe.line(&r.title));
+    let title = escaped(&one_line(&r.safe, &r.title));
     let mut out = format!("{HEAD}<title>{title}</title>\n</head>\n<body>\n<h1>{title}</h1>\n");
     out += &format!("<p class=\"about\">{}</p>\n", line(&r.facts));
     if r.findings.is_empty() {
@@ -375,7 +356,7 @@ fn html(r: &Report) -> String {
 
 fn markdown(r: &Report) -> String {
     let line = |text: &str| -> String {
-        let text = r.safe.line(text);
+        let text = one_line(&r.safe, text);
         let mut out = String::new();
         for (code, piece) in pieces(&text) {
             if code {
@@ -463,7 +444,7 @@ fn json(r: &Report, c: &Contents) -> io::Result<String> {
     Ok(text)
 }
 
-fn clean(value: &mut Value, safe: &Safe) {
+fn clean(value: &mut Value, safe: &Shareable) {
     match value {
         Value::String(text) => *text = safe.text(text),
         Value::Array(all) => all.iter_mut().for_each(|v| clean(v, safe)),
