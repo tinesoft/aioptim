@@ -22,9 +22,9 @@ Run on 2026-12-24 on 204 transcripts (58 sessions and 146 subagents, 16 days, Cl
 ### Tokens and dollars
 
 - An independent count of the largest project gives the same calls, output and cache tokens for each model.
-- The bundled prices give the same Opus cost as Claude Code's own `cost-state` records ($388).
-- In the 43 sessions with a `cost-state` and no responses copied from another session, the transcripts come within 2% of Claude Code's own Opus cost ($271 against $267; some went on after their last `cost-state`). Forked and resumed sessions can't be compared one by one, because their `cost-state` and their copied lines cover different spans.
-- Claude Code also counts Haiku requests that it doesn't write to the transcript. They cost about $1 in all.
+- The bundled prices give the same Opus cost as Claude Code's own `cost-state` records.
+- In the 43 sessions with a `cost-state` and no responses copied from another session, the transcripts come within 2% of Claude Code's own Opus cost (some went on after their last `cost-state`). Forked and resumed sessions can't be compared one by one, because their `cost-state` and their copied lines cover different spans.
+- Claude Code also counts Haiku requests that it doesn't write to the transcript. They are under 1% of the cost.
 
 ### Wrong findings, and why
 
@@ -46,12 +46,12 @@ The numbers in the rules stay the same. The size of a result changed: a token is
 
 ### The two questions
 
-- **Waiting for permission** is small: 73 s of 3,414 s, in the 20 slow commands with a `call-started` record. The adapter now starts the clock there. Older sessions lack the record, so the finding stays "possible".
+- **Waiting for permission** is small: about 2% of the time, in the 20 slow commands with a `call-started` record. The adapter now starts the clock there. Older sessions lack the record, so the finding stays "possible".
 - **A cache break with no recorded cause** came after a usage limit, or probably from a cache at the end of its five minutes. None is left in these sessions.
 
 ### Not proven yet
 
 - `re-read`, `retry-loop` and `stale-line` found nothing here, right or wrong.
-- `re-read` only sees the `Read` tool. These sessions have 138 `Read` calls and 7,220 shell calls, many of them `cat` or `sed -n`.
+- `re-read` only sees the `Read` tool. These sessions have about 50 shell calls for each `Read` call, many of them `cat` or `sed -n`.
 - When a line holds several slow commands, all its time goes to the first.
 - A subagent started by a teammate message shows the raw `<teammate-message>` tag as its title.
