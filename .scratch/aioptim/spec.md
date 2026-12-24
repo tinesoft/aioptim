@@ -1,6 +1,6 @@
 # AI Optimizer spec
 
-Status: approved on 2026-12-24. A copy of https://claude.ai/artifact/Cv6TvSKop1N1eZoPSCriCM.
+Status: approved on 2026-12-24, from https://claude.ai/artifact/Cv6TvSKop1N1eZoPSCriCM. It has changed since, during the build, so it is no longer a copy of that artifact. Those changes are in the Git history of this file, and nobody has approved them yet.
 
 AI Optimizer (`aioptim`) reads the AI coding sessions stored on a machine and shows, per project, what to change to use fewer tokens, spend less and wander less. Every finding carries the sessions that prove it and a fix that can be copied or applied.
 
@@ -21,12 +21,13 @@ The [interactive terminal mock](https://claude.ai/artifact/Sg5F5A2CVYG5ekEtdxbPE
 | Command | What it does |
 | --- | --- |
 | `aioptim` | Opens the terminal UI on ranked fixes. Without a terminal, or with the options of `findings`, prints the findings |
-| `aioptim findings [--project <path>] [--harness cla,cdx] [--since 30d] [--json]` | Prints findings as text or JSON lines |
-| `aioptim fix <finding>` | Prints the diff, then asks before applying it |
+| `aioptim findings [--project <path>] [--harness cla,cdx] [--since 30d] [--min-sessions 2] [--json]` | Prints findings as text or JSON lines. `--min-sessions` says how many sessions must show a problem |
+| `aioptim fix <finding>` | Prints the diff, then asks before applying it. It also takes the id of a finding that only one session shows |
 | `aioptim undo [<fix>]` | Restores the backup, after asking. Without a fix, lists those applied and whether they worked |
 | `aioptim retro <project> [--with codex]` | Runs an LLM retro, after showing its estimated cost |
 | `aioptim report <project> [--format html] [--evidence]` | Writes an HTML, Markdown or JSON report in the current folder. `--global` in place of a project reports on the global setup |
-| `aioptim sources` | Lists each harness, its sessions and its tier |
+| `aioptim sources [--json]` | Lists each harness, its sessions and its tier, as text or JSON |
+| `aioptim prices` | Shows the date of the price table, and where it comes from |
 | `aioptim prices update` | Downloads a newer price table, after asking |
 
 `fix`, `undo <fix>` and `retro` refuse to run without a terminal, so a script can never confirm on someone’s behalf.
@@ -71,7 +72,7 @@ The database keeps numbers, project paths, rule names and a hash that identifies
 
 Numbers outlive the sessions. Claude Code deletes transcripts after 30 days by default, so without this the before/after comparison would lose its “before”. This differs from aigrep, whose index forgets deleted sessions.
 
-Backups of files changed by a fix are stored beside the database, because undo needs them. Settings live in `~/.aioptim/config.toml`, and `AIOPTIM_HOME` moves everything.
+Backups of files changed by a fix are stored beside the database, because undo needs them. Settings live in `~/.aioptim/config.toml`, and `AIOPTIM_HOME` moves everything. Its `ignored` setting is a list of ids of findings that are not shown again.
 
 ## Detections
 
@@ -174,7 +175,7 @@ When several fixes would work, the first possible one in this order is proposed:
 
 Undo restores the backup. If the file was edited since, undo takes back only the fix and keeps those edits. When they touch the same lines, the backup wins, and the reverse diff says what is lost. Both are shown before asking. Fixes to global files are marked, because they affect every project.
 
-Rules only write a hook, lint or CI change for setups they recognise, such as husky, pre-commit, Make, npm scripts and GitHub Actions. A hook comes before a CI job, and a check goes in a CI job only when that job already runs the same tool. For any other setup, the fix is a brief to copy to a coding agent.
+Rules only write a hook, lint or CI change for setups they recognise, such as husky, pre-commit, Make, npm scripts and GitHub Actions. A hook comes before a CI job, and a check goes in a CI job only when that job already runs the same tool. For any other setup, the fix is a brief to copy to a harness. So is it for a project with npm scripts or Make, but no hook or CI job yet.
 
 ### How agent files are written
 
@@ -196,7 +197,13 @@ A retro takes the findings the rules already made and judges what rules cannot. 
 4. **Check the answer.** It must match a fixed JSON format, and every finding must cite evidence that was sent, in its own words. Anything else is dropped.
 5. **Add.** New findings are marked “from the retro”. Findings marked “possible” are confirmed or dismissed. Rewrites arrive as diffs to confirm.
 
-Session text can contain instructions, so it is sent as quoted data. With tools off and every change behind a diff, a hostile transcript cannot make the retro act.
+Session text can contain instructions, so it is sent as quoted data. What a hostile transcript could still do differs by harness:
+
+- **Claude Code** runs with every tool off, so the model can only answer.
+- **Codex CLI** keeps a tool or two that cannot be turned off. It runs in a read-only sandbox, so the model may call them, but they cannot change a file.
+- **opencode** runs with an agent that is denied every tool. It may still start the user’s own plugins and MCP servers, which run as they do in any session.
+
+Whatever the answer says, it only becomes findings, and each change stays behind a diff to confirm.
 
 A harness may record a retro as a session of its own. AI Optimizer recognises its temporary folder and leaves them out of every count.
 
@@ -216,7 +223,7 @@ Each applied fix is measured by its own rule: how often the problem happens per 
 
 A problem of the setup counts as once per session until its rule no longer finds it.
 
-This shows a trend, not proof of cause, and the screen says so. When a written rule shows no change, the next stronger fix is proposed: a check in place of a rule.
+This shows a trend, not proof of cause, and the screen says so. When a written rule shows no change, the next stronger fix is proposed: a check in place of a rule. It is a brief to copy, because aioptim does not write such a hook or script itself.
 
 Habits can be marked as done, and are measured the same way.
 

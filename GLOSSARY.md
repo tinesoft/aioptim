@@ -133,7 +133,8 @@ it is undone.
 
 **Result**:
 Whether an applied fix worked: its rule's rate per session in the 30 days before, against the rate
-since. Too early, lower, no change or higher; not measured for a fix from a retro.
+since. Too early, lower, no change or higher; not measured for a fix from a retro, or when nothing
+before the fix shows the problem.
 _Avoid_: Proof, success
 
 **Open finding**:
