@@ -11,6 +11,8 @@ keywords = ['ai', 'agent', 'tokens', 'cost', 'cli']
 categories = ['command-line-utilities', 'development-tools']
 authors = ['Tine Kondo <kondotine@gmail.com>']
 rust-version.workspace = true
+# LICENSE and THIRD_PARTY_NOTICES.md are links to the root's: a crate ships only its own folder.
+exclude = ['/tests', '/project.json', '/wix/*', '!/wix/icon.ico']
 default-run = 'aioptim'
 
 [package.metadata.bundle]
