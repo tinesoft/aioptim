@@ -312,7 +312,14 @@ fn sources_list_every_harness() {
     let read: Vec<_> = read.iter().map(|s| s.name).collect();
     assert_eq!(
         read,
-        ["Claude Code", "Codex CLI", "opencode", "Kilo Code", "Cline"]
+        [
+            "Claude Code",
+            "Codex CLI",
+            "opencode",
+            "Kilo Code",
+            "goose",
+            "Cline"
+        ]
     );
 }
 

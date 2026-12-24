@@ -251,3 +251,28 @@ No real store is available here. Two options:
 [paths]: https://github.com/aaif-goose/goose/blob/1e8021b9d08d997240476e260dbf1ffa71e63626/crates/goose/src/config/paths.rs
 [walro]: https://www.sqlite.org/wal.html#readonly
 [aikill]: https://github.com/tinesoft/aikill/blob/develop/.scratch/aikill/research/agent-path-goose.md
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 11, from the source at `bdaead1`. **Not checked on a real session.**
+
+- **Tokens.** One `usage_ledger` row for each call, since schema version 15. `input_tokens` counts the
+  cached tokens too, read and written. A row with the `cost_source` `carried_forward` is the sum of what
+  a session used before that, and has no model.
+- **Older sessions** only have the sum, in the `accumulated_*` columns of `sessions`, or in the first
+  line of a `*.jsonl` file, which doesn't record the cache.
+- **Model.** `usage_ledger.model`, or `model_name` in `sessions.model_config_json`.
+- **Order.** Messages and ledger rows are only linked by their time, in whole seconds. A tool's result
+  comes after the row of the call that asked for it.
+- **Copies.** Copying a session copies its messages, not its ledger, so nothing is counted twice.
+- **Compaction.** A ledger row with `is_compaction`. The summary is a message the user doesn't see
+  (`userVisible: false`).
+- **Subagents.** `parent_session_id`. Sessions of the type `hidden` are goose's own work and are skipped.
+- **Exit code.** `toolResult.value.structuredContent.exit_code`, and `isError`. Without the exit code
+  aioptim doesn't say how a command ended.
+- **Refusals.** A result that starts with `The user has declined to run this tool`.
+- **Times.** A result's time includes the wait for the user to allow the tool, so slow commands aren't
+  found.
+- **Reads.** There is no tool to read a file, so aioptim looks for commands that only show one, as it
+  does for Codex. The older `text_editor` had `view`, with a `view_range`.
+- **MCP tools** are named `extension__tool`, as goose's own `developer__shell` is.

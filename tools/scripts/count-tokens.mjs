@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -422,6 +422,104 @@ export const HARNESSES = {
         session: (file) => path.basename(path.dirname(file)),
         // Its extension counted the cached tokens in the input.
         read: (text, file) => readTask(text, taskHistory(file), true),
+    },
+    goose: {
+        files() {
+            const root = process.env.GOOSE_PATH_ROOT
+                ? path.join(process.env.GOOSE_PATH_ROOT, 'data')
+                : path.join(
+                      process.env.XDG_DATA_HOME ??
+                          path.join(homedir(), '.local', 'share'),
+                      'goose',
+                  );
+            const sessions = path.join(root, 'sessions');
+            if (!existsSync(sessions)) return [];
+            const files = readdirSync(sessions);
+            return files
+                .filter((f) =>
+                    files.includes('sessions.db')
+                        ? f === 'sessions.db'
+                        : f.endsWith('.jsonl'),
+                )
+                .map((f) => path.join(sessions, f));
+        },
+        session: (file) => path.basename(file, '.jsonl'),
+        // The files from before the database only have a sum, without the cache or the model.
+        read(text) {
+            const about = JSON.parse(text.split('\n')[0]);
+            const sum = {
+                model: '',
+                calls: 0,
+                input: about.accumulated_input_tokens ?? 0,
+                output: about.accumulated_output_tokens ?? 0,
+                cache_read: 0,
+                cache_write: 0,
+            };
+            const some = sum.input + sum.output > 0;
+            return { responses: new Map(some ? [[text, sum]] : []), own: null };
+        },
+        database(db) {
+            const numbers = (row, prefix) => {
+                const n = (field) => row[`${prefix}${field}_tokens`] ?? 0;
+                return {
+                    // goose counts the cached tokens in the input.
+                    input: Math.max(
+                        n('input') - n('cache_read') - n('cache_write'),
+                        0,
+                    ),
+                    output: n('output'),
+                    cache_read: n('cache_read'),
+                    cache_write: n('cache_write'),
+                };
+            };
+            const ledger = db
+                .prepare(`SELECT name FROM pragma_table_info('usage_ledger')`)
+                .all().length;
+            return db
+                .prepare(
+                    `SELECT * FROM sessions WHERE session_type <> 'hidden'`,
+                )
+                .all()
+                .map((session) => {
+                    const { id } = session;
+                    const model =
+                        JSON.parse(session.model_config_json || '{}')
+                            .model_name ?? '';
+                    const all = numbers(session, 'accumulated_');
+                    const rows = ledger
+                        ? db
+                              .prepare(
+                                  'SELECT * FROM usage_ledger WHERE session_id = ?',
+                              )
+                              .all(id)
+                        : [];
+                    const responses = new Map(
+                        rows.map((row) => [
+                            `${id} ${row.id}`,
+                            {
+                                model: row.model ?? model,
+                                calls:
+                                    row.cost_source === 'carried_forward'
+                                        ? 0
+                                        : 1,
+                                ...numbers(row, ''),
+                            },
+                        ]),
+                    );
+                    const some = Object.values(all).some((v) => v > 0);
+                    if (!rows.length && some)
+                        responses.set(id, { model, calls: 0, ...all });
+                    // goose keeps one total for all models.
+                    const models = new Set(
+                        [...responses.values()].map((r) => r.model),
+                    );
+                    const own =
+                        models.size === 1
+                            ? new Map([[[...models][0], all]])
+                            : null;
+                    return { id, session: id, responses, own };
+                });
+        },
     },
     cline: {
         files() {

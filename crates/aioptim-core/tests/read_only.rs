@@ -7,6 +7,7 @@ use std::path::Path;
 
 use aioptim_core::{HarnessId, RuleId};
 use common::cline::Talk;
+use common::goose::{self, Recipe};
 use common::opencode::{database, open, root, Chat};
 use common::rollout::Rollout;
 use common::task::{extension, Kind, Task};
@@ -77,6 +78,14 @@ fn stores_and_projects_stay_untouched() {
     }
     talk.calls(1).save(&home.join(".cline/data"));
     task.calls(1).save(&home.join(".cline/data"));
+    let goose = goose::database(home);
+    for id in ["a", "b"] {
+        let mut recipe = Recipe::new(id, &m.project());
+        for _ in 0..3 {
+            recipe.shell("cat f.rs", 0, &output(5000));
+        }
+        recipe.calls(1).save(&goose);
+    }
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -93,6 +102,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Cdx,
             HarnessId::Opc,
             HarnessId::Kil,
+            HarnessId::Gse,
             HarnessId::Cln
         ]
     );

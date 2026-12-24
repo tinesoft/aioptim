@@ -248,3 +248,33 @@ test('cline: cached input is not fresh, and what a compaction removed is counted
         ],
     );
 });
+
+test('goose: each call is in the ledger, and an older session has a sum', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(`
+        CREATE TABLE sessions (id, session_type, model_config_json, accumulated_input_tokens,
+            accumulated_output_tokens, accumulated_cache_read_tokens, accumulated_cache_write_tokens);
+        CREATE TABLE usage_ledger (id, session_id, model, input_tokens, output_tokens,
+            cache_read_tokens, cache_write_tokens, cost_source);
+        INSERT INTO sessions VALUES ('a', 'user', '{"model_name":"glm-5"}', 36, 4, 20, 10),
+            ('old', 'user', '{"model_name":"glm-5"}', 16, 2, 10, 5), ('x', 'hidden', NULL, 9, 9, 9, 9);
+        INSERT INTO usage_ledger VALUES (1, 'a', NULL, 20, 2, 10, 5, 'carried_forward'),
+            (2, 'a', 'glm-5', 16, 2, 10, 5, 'provider');
+    `);
+    const [a, old, ...rest] = HARNESSES.goose.database(db);
+    assert.deepEqual(rest, []);
+    const inputs = (s) =>
+        [...s.responses.values()].map((r) => [r.model, r.calls, r.input]);
+    assert.deepEqual(inputs(a), [
+        ['glm-5', 0, 5],
+        ['glm-5', 1, 1],
+    ]);
+    assert.deepEqual(a.own.get('glm-5'), {
+        input: 6,
+        output: 4,
+        cache_read: 20,
+        cache_write: 10,
+    });
+    assert.deepEqual(inputs(old), [['glm-5', 0, 1]]);
+    db.close();
+});

@@ -15,6 +15,7 @@ mod claude_code;
 mod cline;
 mod codex;
 mod common;
+mod goose;
 mod kilo_code;
 mod opencode;
 mod snapshot;
@@ -143,6 +144,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &opencode::OPENCODE,
     &kilo_code::KiloCode,
     &cline::Cline,
+    &goose::Goose,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {
