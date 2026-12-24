@@ -4,16 +4,25 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
 // Exits with 1 when a session differs from aioptim's numbers.
-import { readFileSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
+import {
+    copyFileSync,
+    existsSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    statSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { zstdDecompressSync } from 'node:zlib';
 
 const FIELDS = ['calls', 'input', 'output', 'cache_read', 'cache_write'];
 
@@ -21,6 +30,9 @@ const FIELDS = ['calls', 'input', 'output', 'cache_read', 'cache_write'];
  * One entry per harness. `files` lists the store files; `session` names the one the user started;
  * `read` gives each response's model and tokens by id, and the harness's own totals by model when
  * it records them. Write `read` from the store, not from the adapter: it is there to disagree.
+ *
+ * A store with many sessions in one file has `database` in place of `session` and `read`: it gives
+ * the same for each session, with its `id`, from an open copy of the file.
  */
 export const HARNESSES = {
     'claude-code': {
@@ -90,6 +102,172 @@ export const HARNESSES = {
             return { responses, own };
         },
     },
+    codex: {
+        files() {
+            const root =
+                process.env.CODEX_HOME ?? path.join(homedir(), '.codex');
+            return ['sessions', 'archived_sessions']
+                .map((dir) => path.join(root, dir))
+                .filter((dir) => existsSync(dir))
+                .flatMap((dir) =>
+                    readdirSync(dir, { recursive: true })
+                        .filter((f) =>
+                            /^rollout-.*\.jsonl(\.zst)?$/.test(
+                                path.basename(f),
+                            ),
+                        )
+                        .map((f) => path.join(dir, f)),
+                );
+        },
+        session: (file) => path.basename(file).split('.jsonl')[0],
+        read(text) {
+            const records = text.split('\n').flatMap((line) => {
+                try {
+                    return [JSON.parse(line)];
+                } catch {
+                    return [];
+                }
+            });
+            const first = records.find((r) => r.type === 'session_meta');
+            const start = first?.payload.subagent_history_start_ordinal ?? 0;
+            // OpenAI counts the cached tokens in the input.
+            const numbers = (u) => {
+                const cache_read = u.cached_input_tokens ?? 0;
+                const cache_write = u.cache_write_input_tokens ?? 0;
+                const input = u.input_tokens - cache_read - cache_write;
+                return {
+                    input,
+                    output: u.output_tokens,
+                    cache_read,
+                    cache_write,
+                };
+            };
+            const exact = new Map();
+            const counted = new Map();
+            const models = new Set();
+            let [model, turn, total] = ['', '', null];
+            for (const { type, payload, ordinal } of records) {
+                if (type === 'turn_context') model = payload.model ?? model;
+                if (ordinal < start) continue;
+                turn = payload?.turn_id ?? turn;
+                if (type === 'token_usage_record') {
+                    const used = payload.model ?? model;
+                    models.add(used);
+                    exact.set(payload.response_id, {
+                        model: used,
+                        calls: 1,
+                        ...numbers(payload.usage),
+                    });
+                }
+                const info = payload?.type === 'token_count' && payload.info;
+                if (!info?.last_token_usage) continue;
+                // Written again, with the same total, when only the rate limits changed.
+                const now = JSON.stringify(info.total_token_usage);
+                if (now === total) continue;
+                total = now;
+                const last = info.last_token_usage;
+                if (last.input_tokens + last.output_tokens === 0) continue;
+                models.add(model);
+                counted.set(`${turn} ${now}`, {
+                    model,
+                    calls: 1,
+                    ...numbers(last),
+                });
+            }
+            // Codex keeps one total for all models.
+            const own =
+                total && models.size === 1
+                    ? new Map([[[...models][0], numbers(JSON.parse(total))]])
+                    : null;
+            return { responses: exact.size ? exact : counted, own };
+        },
+    },
+    opencode: {
+        files() {
+            const root = path.join(
+                process.env.XDG_DATA_HOME ??
+                    path.join(homedir(), '.local', 'share'),
+                'opencode',
+            );
+            const named = process.env.OPENCODE_DB;
+            const found = existsSync(root)
+                ? readdirSync(root)
+                      .filter((f) => /^opencode.*\.db$/.test(f))
+                      .map((f) => path.join(root, f))
+                : [];
+            if (named && named !== ':memory:')
+                found.push(path.resolve(root, named));
+            return [...new Set(found)].filter((f) => existsSync(f));
+        },
+        database(db) {
+            const columns = (table) =>
+                db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table);
+            const sessions = new Map();
+            const generation = (table, messages) => {
+                if (!columns(table).length) return;
+                const totals = columns(table).some(
+                    (c) => c.name === 'tokens_input',
+                );
+                const known = new Set(sessions.keys());
+                for (const row of db.prepare(`SELECT * FROM ${table}`).all()) {
+                    if (known.has(row.id)) continue;
+                    sessions.set(row.id, {
+                        id: row.id,
+                        session: row.id,
+                        responses: new Map(),
+                        own: null,
+                        totals: totals && {
+                            input: row.tokens_input,
+                            output: row.tokens_output + row.tokens_reasoning,
+                            cache_read: row.tokens_cache_read,
+                            cache_write: row.tokens_cache_write,
+                        },
+                    });
+                }
+                for (const row of db.prepare(messages).all()) {
+                    const tokens = JSON.parse(row.tokens ?? 'null');
+                    if (!tokens || known.has(row.session_id)) continue;
+                    const n = {
+                        input: tokens.input,
+                        output: tokens.output + (tokens.reasoning ?? 0),
+                        cache_read: tokens.cache?.read ?? 0,
+                        cache_write: tokens.cache?.write ?? 0,
+                    };
+                    if (!Object.values(n).some((v) => v > 0)) continue;
+                    // A fork copies a message under a new id, with its time and tokens.
+                    const id = `${row.created} ${JSON.stringify(n)}`;
+                    sessions.get(row.session_id)?.responses.set(id, {
+                        model: row.model,
+                        calls: 1,
+                        ...n,
+                    });
+                }
+            };
+            generation(
+                'session_v2',
+                `SELECT session_id, time_created AS created,
+                    json_extract(data, '$.model.id') AS model,
+                    json_extract(data, '$.tokens') AS tokens
+                 FROM session_message WHERE type IN ('assistant', 'compaction')`,
+            );
+            generation(
+                'session',
+                `SELECT session_id, json_extract(data, '$.time.created') AS created,
+                    json_extract(data, '$.modelID') AS model,
+                    json_extract(data, '$.tokens') AS tokens
+                 FROM message WHERE json_extract(data, '$.role') = 'assistant'`,
+            );
+            return [...sessions.values()].map(({ totals, ...session }) => {
+                // opencode keeps one total for all models.
+                const models = new Set(
+                    [...session.responses.values()].map((r) => r.model),
+                );
+                if (totals && models.size === 1)
+                    session.own = new Map([[[...models][0], totals]]);
+                return session;
+            });
+        },
+    },
 };
 
 /** Adds the numbers of `from` to those of `model` in `totals`. */
@@ -106,8 +284,8 @@ const same = (a, b) =>
     );
 
 /**
- * `files`: `{ session, responses, own, stored }` for each store file, where `stored` is aioptim's
- * numbers by model, or null when it hasn't read the file as it is now.
+ * `files`: `{ session, responses, own, stored }` for each store file, or each session of a database,
+ * where `stored` is aioptim's numbers by model, or null when it hasn't read the file as it is now.
  */
 export function compare(files) {
     const sessions = new Map();
@@ -151,17 +329,21 @@ export function compare(files) {
     return out;
 }
 
-/** aioptim's numbers for a store file of that size: null when it read another version of it. */
-function stored(db, file, size) {
+/**
+ * aioptim's numbers for a store file of that size, or for one session in it: null when it read
+ * another version of the file.
+ */
+function stored(db, file, size, session = null) {
     const row = db
         .prepare('SELECT id, size FROM files WHERE path = ?')
         .get(file);
     if (!row || row.size !== size) return null;
     const usage = db
         .prepare(
-            `SELECT u.* FROM usage u JOIN sessions s ON s.id = u.session WHERE s.file = ?`,
+            `SELECT u.* FROM usage u JOIN sessions s ON s.id = u.session
+             WHERE s.file = ? AND s.session = coalesce(?, s.session)`,
         )
-        .all(row.id);
+        .all(row.id, session);
     const totals = new Map();
     // aioptim keeps the writes that last an hour apart; the store's number has both.
     for (const u of usage)
@@ -170,6 +352,43 @@ function stored(db, file, size) {
             cache_write: u.cache_write + u.cache_write_1h,
         });
     return totals;
+}
+
+/** What `harness` counts in a store file, next to aioptim's numbers in `db`. */
+function count(harness, db, file) {
+    if (!harness.database) {
+        const bytes = readFileSync(file);
+        const text = file.endsWith('.zst') ? zstdDecompressSync(bytes) : bytes;
+        return [
+            {
+                session: harness.session(file),
+                ...harness.read(text.toString('utf8')),
+                stored: stored(db, file, bytes.length),
+            },
+        ];
+    }
+    // Opening a database can write next to it, so only a copy is opened. Its latest writes can be
+    // in the `-wal` file.
+    const parts = ['', '-wal'].filter((part) => existsSync(file + part));
+    const temp = mkdtempSync(path.join(tmpdir(), 'count-tokens-'));
+    try {
+        const copy = path.join(temp, 'copy.db');
+        for (const part of parts) copyFileSync(file + part, copy + part);
+        const size = parts
+            .map((part) => statSync(copy + part).size)
+            .reduce((a, b) => a + b);
+        const store = new DatabaseSync(copy);
+        try {
+            return harness.database(store).map((session) => ({
+                ...session,
+                stored: stored(db, file, size, session.id),
+            }));
+        } finally {
+            store.close();
+        }
+    } finally {
+        rmSync(temp, { recursive: true, force: true });
+    }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -188,17 +407,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         },
     );
     const result = compare(
-        harness.files().map((file) => {
-            const bytes = readFileSync(file);
-            return {
-                session: harness.session(file),
-                ...harness.read(bytes.toString('utf8')),
-                stored: stored(db, file, bytes.length),
-            };
-        }),
+        harness.files().flatMap((file) => count(harness, db, file)),
     );
     console.log(
-        `${result.compared} files compared, ${result.changed} changed or not scanned, ` +
+        `${result.compared} files or sessions compared, ${result.changed} changed or not scanned, ` +
             `${result.copied} sessions with copied responses left out`,
     );
     console.log('\nCounted here, and by aioptim:');
@@ -226,7 +438,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     if (result.differ.length) {
         console.error(
-            `\n${result.differ.length} files differ, in sessions:\n${[...new Set(result.differ)].join('\n')}`,
+            `\n${result.differ.length} differ, in sessions:\n${[...new Set(result.differ)].join('\n')}`,
         );
         process.exit(1);
     }

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { HARNESSES, compare } from './count-tokens.mjs';
 
 const response = (id, output, model = 'claude-opus-5-6') =>
@@ -85,4 +86,97 @@ test("a subagent counts towards its parent's own totals", () => {
     ]);
     assert.equal(result.countedWithOwn.get('claude-opus-5-6').output, 5);
     assert.equal(result.own.get('claude-opus-5-6').output, 5);
+});
+
+const codex = (...records) =>
+    HARNESSES.codex.read(
+        records
+            .map(([type, payload, ordinal]) =>
+                JSON.stringify({ type, payload, ordinal }),
+            )
+            .join('\n'),
+    );
+const used = (input, cached, output) => ({
+    input_tokens: input,
+    cached_input_tokens: cached,
+    output_tokens: output,
+});
+const tokenCount = (total, last) => [
+    'event_msg',
+    {
+        type: 'token_count',
+        info: { total_token_usage: total, last_token_usage: last },
+    },
+];
+const turn = ['turn_context', { model: 'gpt-6.1-sol', turn_id: 't1' }];
+
+test('codex: a repeated count is one response, and cached input is not fresh', () => {
+    const first = tokenCount(used(10, 4, 1), used(10, 4, 1));
+    const { responses, own } = codex(
+        turn,
+        first,
+        first,
+        tokenCount(used(30, 20, 3), used(20, 16, 2)),
+    );
+    const n = { input: 10, output: 3, cache_read: 20, cache_write: 0 };
+    assert.deepEqual(own, new Map([['gpt-6.1-sol', n]]));
+    const { counted } = compare([{ session: 's', responses, own }]);
+    assert.equal(counted.size, 0, 'not scanned');
+    const inputs = [...responses.values()].map((r) => r.input);
+    assert.deepEqual(inputs, [6, 4]);
+});
+
+test('codex: a usage record replaces the counts, and inherited ones are skipped', () => {
+    const record = (id, ordinal) => [
+        'token_usage_record',
+        { response_id: id, model: 'gpt-6.2-sol', usage: used(10, 4, 1) },
+        ordinal,
+    ];
+    const { responses } = codex(
+        ['session_meta', { subagent_history_start_ordinal: 3 }, 0],
+        [...turn, 1],
+        record('parent', 2),
+        record('own', 3),
+        [...tokenCount(used(10, 4, 1), used(10, 4, 1)), 4],
+    );
+    assert.deepEqual([...responses.keys()], ['own']);
+    assert.equal(responses.get('own').model, 'gpt-6.2-sol');
+});
+
+test('opencode: a session in both generations of tables counts once', () => {
+    const db = new DatabaseSync(':memory:');
+    const tokens = {
+        input: 1,
+        output: 2,
+        reasoning: 3,
+        cache: { read: 4, write: 5 },
+    };
+    const v1 = JSON.stringify({
+        role: 'assistant',
+        modelID: 'claude-opus-5-6',
+        time: { created: 7 },
+        tokens,
+    });
+    const v2 = JSON.stringify({ model: { id: 'claude-opus-5-6' }, tokens });
+    db.exec(`
+        CREATE TABLE session (id, tokens_input, tokens_output, tokens_reasoning,
+            tokens_cache_read, tokens_cache_write);
+        CREATE TABLE message (session_id, data);
+        CREATE TABLE session_v2 (id);
+        CREATE TABLE session_message (session_id, type, time_created, data);
+        INSERT INTO session VALUES ('a', 9, 9, 9, 9, 9), ('b', 1, 2, 3, 4, 5);
+        INSERT INTO message VALUES ('a', '${v1}'), ('b', '${v1}');
+        INSERT INTO session_v2 VALUES ('a');
+        INSERT INTO session_message VALUES ('a', 'assistant', 7, '${v2}'),
+            ('a', 'compaction', 8, '${v2}'), ('a', 'user', 9, '{}');
+    `);
+    const [a, b] = HARNESSES.opencode.database(db);
+    assert.deepEqual([a.id, a.responses.size, a.own], ['a', 2, null]);
+    const n = { input: 1, output: 5, cache_read: 4, cache_write: 5 };
+    assert.deepEqual(
+        [...b.responses.values()],
+        [{ model: 'claude-opus-5-6', calls: 1, ...n }],
+    );
+    assert.deepEqual(b.own, new Map([['claude-opus-5-6', n]]));
+    db.close();
 });
