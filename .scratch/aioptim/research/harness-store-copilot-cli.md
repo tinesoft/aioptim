@@ -176,3 +176,35 @@ Hand-write variants 2 and 3 from the real one.
   - add Linux fallbacks for legacy XDG stores;
   - a missing id passed to `--resume` silently creates a new session, so gate on the directory existing;
   - the store is one directory per session (`events.jsonl` + `workspace.yaml`), not one file per session.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 19, from `session-events.schema.json` of 1.0.124, which says what each field holds.
+**Not checked on a real session.** What codeburn's
+[notes](https://github.com/getagentseal/codeburn/blob/main/docs/providers/copilot.md) say of real sessions is marked [cb].
+
+- **Tokens.** `session.usage_record` has the `usage` of one call: `inputTokens` ("including cache-read and cache-write
+  tokens"), `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `model` and `apiCallId`, the same as on the
+  `assistant.message` that comes after it. Older versions only have `session.shutdown` with
+  `modelMetrics.<model>.usage`, the same fields summed. The sums go on after a resume, and start again after a
+  compaction in some versions [cb]. A session that was killed has none. `session-store.db` has a row per request [cb];
+  aioptim doesn't read it. `outputTokens` on `assistant.message` isn't what was billed.
+- **Calls.** Messages with one `apiCallId` are one response.
+- **Tools.** `toolRequests[]{toolCallId, name, arguments}` on the message, then `tool.execution_start` and
+  `tool.execution_complete{success, result.content, error{message, code}, shellExecution.exitCode, fileEdits[]}`. From
+  the CLI's code: `view{path, view_range: [from, to]}` with -1 for the end, `edit{path, old_str, new_str}`,
+  `create{path, file_text}`, `bash{command, mode: sync|async}`, `grep`, `glob`, `task`.
+- **Exit code.** `shellExecution` is marked experimental. A last line `<exited with exit code N>` is read too; it is
+  from memory of the CLI's output, and only half of it could be found in the code.
+- **Refused.** `error.code: "denied"` [cb], or `permission.completed` with a `result.kind` that starts with `denied`.
+- **The wait for the user** is between `permission.requested` and `permission.completed` with
+  `decisionSource: "human_response"`. Its field says that without it, a person must not be assumed.
+- **Compaction.** `session.compaction_complete` with `success: true`. `session.context_cleared` and
+  `session.truncation` also take messages out of the context.
+- **Limits.** `session.error` with `errorType` `quota` or `rate_limit`.
+- **Prompts** the user didn't type have a `source` (`skill-…`, `agent-…`), `agentAuthored` or `isAutopilotContinuation`.
+- **Subagents** write in the same log, with their `agentId` on each event. `subagent.started` has the `toolCallId` that
+  started one, but nothing in the schema says that the two are linked, or how.
+- **Add-ons used.** `skill.invoked`, `mcpServerName` on a tool, `agentName` on `subagent.started`.
+- **Long logs** move to `events.<n>.jsonl`; the new `events.jsonl` starts with a `session.journal_link` and repeats some
+  events with `checkpoint: true`.

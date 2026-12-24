@@ -324,6 +324,7 @@ fn sources_list_every_harness() {
             "Continue",
             "Cursor",
             "Copilot VS Code",
+            "Copilot CLI",
             "Vibe",
             "Zed"
         ]

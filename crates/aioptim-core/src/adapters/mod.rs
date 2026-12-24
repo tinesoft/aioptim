@@ -16,6 +16,7 @@ mod cline;
 mod codex;
 mod common;
 mod continue_dev;
+mod copilot_cli;
 mod copilot_vscode;
 mod cursor;
 mod events;
@@ -177,6 +178,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &vibe::Vibe,
     &cursor::Cursor,
     &copilot_vscode::CopilotVsCode,
+    &copilot_cli::CopilotCli,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

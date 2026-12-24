@@ -8,6 +8,7 @@ use std::path::Path;
 use aioptim_core::{HarnessId, RuleId};
 use common::cline::Talk;
 use common::continue_dev;
+use common::copilot_cli;
 use common::copilot_vscode;
 use common::cursor::{self, Composer};
 use common::droid;
@@ -147,6 +148,13 @@ fn stores_and_projects_stay_untouched() {
         }
         chat.say().save(home, log);
     }
+    for id in ["a", "b"] {
+        let mut chat = copilot_cli::Chat::new(id, &m.project());
+        for _ in 0..3 {
+            chat.read(&m.project().join("n.rs"), &output(5000));
+        }
+        chat.say().save(home);
+    }
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -170,6 +178,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Cnt,
             HarnessId::Cur,
             HarnessId::Cpv,
+            HarnessId::Cpc,
             HarnessId::Vib,
             HarnessId::Zed
         ]
