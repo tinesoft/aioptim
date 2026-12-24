@@ -3,6 +3,7 @@
 
 pub mod opencode;
 pub mod rollout;
+pub mod task;
 pub mod transcript;
 
 use std::path::{Path, PathBuf};

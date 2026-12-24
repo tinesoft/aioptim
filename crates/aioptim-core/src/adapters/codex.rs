@@ -13,12 +13,14 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 
-use super::common::{content_text, entries, first_line, parse_ts, records, str_at, u64_at};
+use super::common::{
+    content_text, entries, first_line, hunks, parse_ts, patched, records, str_at, u64_at,
+};
 use super::{Adapter, AdapterWarning, ReadFile, StoreFile};
 use crate::command;
 use crate::model::{
-    estimate_tokens, AddOn, Call, Event, HarnessId, LineRange, Outcome, Replaced, Session,
-    SessionKey, ToolCall, ToolKind, Usage,
+    estimate_tokens, AddOn, Call, Event, HarnessId, LineRange, Outcome, Session, SessionKey,
+    ToolCall, ToolKind, Usage,
 };
 use crate::Env;
 
@@ -774,38 +776,6 @@ fn command_text(command: Option<&Value>) -> Option<String> {
         }
         _ => words.join(" "),
     })
-}
-
-/// The files a patch names.
-fn patched(patch: &str) -> impl Iterator<Item = &str> {
-    patch.lines().filter_map(|l| {
-        ["Add File: ", "Update File: ", "Delete File: ", "Move to: "]
-            .iter()
-            .find_map(|h| l.strip_prefix("*** ")?.strip_prefix(h))
-            .map(str::trim)
-    })
-}
-
-/// What each hunk of a patch replaces, without the lines around it.
-fn hunks(patch: &str) -> Vec<Replaced> {
-    let mut out = vec![];
-    let (mut old, mut new) = (String::new(), String::new());
-    for line in patch.lines().chain(["@@"]) {
-        if line.starts_with("@@") || line.starts_with("***") {
-            if !(old.is_empty() && new.is_empty()) {
-                out.push(Replaced::new(&old, &new));
-            }
-            old.clear();
-            new.clear();
-        } else if let Some(removed) = line.strip_prefix('-') {
-            old.push_str(removed);
-            old.push('\n');
-        } else if let Some(added) = line.strip_prefix('+') {
-            new.push_str(added);
-            new.push('\n');
-        }
-    }
-    out
 }
 
 fn refused(text: &str) -> bool {

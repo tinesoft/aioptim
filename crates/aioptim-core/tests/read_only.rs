@@ -5,9 +5,10 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use aioptim_core::HarnessId;
-use common::opencode::{database, root, Chat};
+use aioptim_core::{HarnessId, RuleId};
+use common::opencode::{database, open, root, Chat};
 use common::rollout::Rollout;
+use common::task::{extension, Kind, Task};
 use common::{output, snapshot, Machine};
 use serde_json::json;
 
@@ -56,16 +57,33 @@ fn stores_and_projects_stay_untouched() {
         chat.calls(1).save_v2(&db, true);
     }
     assert!(root(home).join("opencode.db-wal").metadata().unwrap().len() > 0);
+    // Kilo Code: one session in its database, and one in the task folders of its old extension.
+    let kilo = open(&home.join(".local/share/kilo/kilo.db"));
+    let mut chat = Chat::new("ses_k", &m.project());
+    let mut task = Task::new(Kind::Kilo, false, "t1", &m.project());
+    for _ in 0..3 {
+        chat.read("d.rs", json!({}), &output(5000), json!({}));
+        task.tool("read_file", json!({"path": "d.rs"}), &output(5000));
+    }
+    chat.calls(1).save_v1(&kilo);
+    task.calls(1).save(&extension(home, "kilocode.kilo-code"));
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
     let after = snapshot(home);
     set_read_only(home, false); // so the temp dir can be removed
                                 // One re-read in each harness, and the dead path.
-    assert_eq!(report.findings.len(), 4);
+    let count = |rule| report.findings.iter().filter(|f| f.rule == rule).count();
+    assert_eq!(count(RuleId::ReRead), report.harnesses.len());
+    assert_eq!(count(RuleId::StaleLine), 1);
     assert_eq!(
         report.harnesses,
-        [HarnessId::Cla, HarnessId::Cdx, HarnessId::Opc]
+        [
+            HarnessId::Cla,
+            HarnessId::Cdx,
+            HarnessId::Opc,
+            HarnessId::Kil
+        ]
     );
     assert!(before == after, "something under the home changed");
 }

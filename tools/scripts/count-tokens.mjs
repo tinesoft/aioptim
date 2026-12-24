@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -26,13 +26,201 @@ import { zstdDecompressSync } from 'node:zlib';
 
 const FIELDS = ['calls', 'input', 'output', 'cache_read', 'cache_write'];
 
+/** Where VS Code and the editors made from it keep the data of the extension `id`. */
+function extensions(id) {
+    const config = [
+        process.env.XDG_CONFIG_HOME ?? path.join(homedir(), '.config'),
+        path.join(homedir(), 'Library', 'Application Support'),
+        process.env.APPDATA ?? path.join(homedir(), 'AppData', 'Roaming'),
+    ];
+    const editors = [
+        'Code',
+        'Code - Insiders',
+        'VSCodium',
+        'Cursor',
+        'Windsurf',
+        'Antigravity',
+    ];
+    const servers = [
+        '.vscode-server',
+        '.vscode-server-insiders',
+        '.vscodium-server',
+        '.cursor-server',
+        '.windsurf-server',
+    ];
+    return [
+        ...config.flatMap((dir) => editors.map((e) => path.join(dir, e))),
+        ...servers.map((s) => path.join(homedir(), s, 'data')),
+    ].map((dir) => path.join(dir, 'User', 'globalStorage', id));
+}
+
+/** The task folders of Cline, and of the extensions made from it, in the folders `roots`. */
+const taskFiles = (roots) =>
+    roots
+        .map((root) => path.join(root, 'tasks'))
+        .filter((dir) => existsSync(dir))
+        .flatMap((dir) =>
+            readdirSync(dir).map((id) =>
+                path.join(dir, id, 'ui_messages.json'),
+            ),
+        )
+        .filter((file) => existsSync(file));
+
+/** The tokens in a task's `ui_messages.json`, with the models from the `history` next to it. */
+export function readTask(text, history, cacheInInput) {
+    const responses = new Map();
+    let used = '';
+    const models = [];
+    for (const message of history) {
+        used =
+            message.modelInfo?.modelId ??
+            JSON.stringify(message.content)
+                .match(/<model>(.+?)<\/model>/)?.[1]
+                .trim() ??
+            used;
+        if (message.role === 'assistant')
+            models.push({ ts: message.ts ?? 0, model: used });
+    }
+    for (const [n, { ts, say, text: info }] of JSON.parse(text).entries()) {
+        const one = say === 'api_req_started';
+        if (!one && !['deleted_api_reqs', 'subagent_usage'].includes(say))
+            continue;
+        const u = JSON.parse(info || '{}');
+        const cache_read = u.cacheReads ?? 0;
+        const cache_write = u.cacheWrites ?? 0;
+        const cached = cacheInInput ? cache_read + cache_write : 0;
+        const input = u.tokensIn ?? 0;
+        const tokens = {
+            input: input < cached ? input : input - cached,
+            output: u.tokensOut ?? 0,
+            cache_read,
+            cache_write,
+        };
+        if (!Object.values(tokens).some((v) => v > 0)) continue;
+        // A request belongs to the answer after it, a sum to the answer before it.
+        const answer = one
+            ? models.find((m) => m.ts >= ts)
+            : models.findLast((m) => m.ts <= ts);
+        const id = one ? `${ts} ${JSON.stringify(tokens)}` : `${ts} ${n}`;
+        responses.set(id, {
+            model: (answer ?? models.at(-1))?.model ?? '',
+            calls: one ? 1 : 0,
+            ...tokens,
+        });
+    }
+    return { responses, own: null };
+}
+
+const taskHistory = (file) =>
+    JSON.parse(
+        readFileSync(
+            path.join(path.dirname(file), 'api_conversation_history.json'),
+            'utf8',
+        ),
+    );
+
+/** opencode's store, or that of a harness built from its code. */
+const opencodeStore = (folder, variable, names) => ({
+    files() {
+        const root = path.join(
+            process.env.XDG_DATA_HOME ??
+                path.join(homedir(), '.local', 'share'),
+            folder,
+        );
+        const named = process.env[variable];
+        const found = existsSync(root)
+            ? readdirSync(root)
+                  .filter((f) => names.test(f))
+                  .map((f) => path.join(root, f))
+            : [];
+        if (named && named !== ':memory:')
+            found.push(path.resolve(root, named));
+        return [...new Set(found)].filter((f) => existsSync(f));
+    },
+    database(db) {
+        const columns = (table) =>
+            db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table);
+        const sessions = new Map();
+        const generation = (table, messages) => {
+            if (!columns(table).length) return;
+            const totals = columns(table).some(
+                (c) => c.name === 'tokens_input',
+            );
+            const known = new Set(sessions.keys());
+            for (const row of db.prepare(`SELECT * FROM ${table}`).all()) {
+                if (known.has(row.id)) continue;
+                sessions.set(row.id, {
+                    id: row.id,
+                    session: row.id,
+                    responses: new Map(),
+                    own: null,
+                    totals: totals && {
+                        input: row.tokens_input,
+                        output: row.tokens_output + row.tokens_reasoning,
+                        cache_read: row.tokens_cache_read,
+                        cache_write: row.tokens_cache_write,
+                    },
+                });
+            }
+            for (const row of db.prepare(messages).all()) {
+                const tokens = JSON.parse(row.tokens ?? 'null');
+                if (!tokens || known.has(row.session_id)) continue;
+                const n = {
+                    input: tokens.input,
+                    output: tokens.output + (tokens.reasoning ?? 0),
+                    cache_read: tokens.cache?.read ?? 0,
+                    cache_write: tokens.cache?.write ?? 0,
+                };
+                if (!Object.values(n).some((v) => v > 0)) continue;
+                // A fork copies a message under a new id, with its time and tokens.
+                const id = `${row.created} ${JSON.stringify(n)}`;
+                sessions.get(row.session_id)?.responses.set(id, {
+                    model: row.model,
+                    calls: 1,
+                    ...n,
+                });
+            }
+        };
+        generation(
+            'session_v2',
+            `SELECT session_id, time_created AS created,
+                    json_extract(data, '$.model.id') AS model,
+                    json_extract(data, '$.tokens') AS tokens
+                 FROM session_message WHERE type IN ('assistant', 'compaction')`,
+        );
+        generation(
+            'session',
+            `SELECT session_id, json_extract(data, '$.time.created') AS created,
+                    json_extract(data, '$.modelID') AS model,
+                    json_extract(data, '$.tokens') AS tokens
+                 FROM message WHERE json_extract(data, '$.role') = 'assistant'`,
+        );
+        return [...sessions.values()].map(({ totals, ...session }) => {
+            // opencode keeps one total for all models.
+            const models = new Set(
+                [...session.responses.values()].map((r) => r.model),
+            );
+            if (totals && models.size === 1)
+                session.own = new Map([[[...models][0], totals]]);
+            return session;
+        });
+    },
+});
+
+const kiloDatabase = opencodeStore(
+    'kilo',
+    'KILO_DB',
+    /^(kilo|opencode).*\.db$/,
+);
+
 /**
  * One entry per harness. `files` lists the store files; `session` names the one the user started;
  * `read` gives each response's model and tokens by id, and the harness's own totals by model when
  * it records them. Write `read` from the store, not from the adapter: it is there to disagree.
  *
  * A store with many sessions in one file has `database` in place of `session` and `read`: it gives
- * the same for each session, with its `id`, from an open copy of the file.
+ * the same for each session, with its `id`, from an open copy of the file. A harness with both kinds
+ * of store has all three.
  */
 export const HARNESSES = {
     'claude-code': {
@@ -182,91 +370,16 @@ export const HARNESSES = {
             return { responses: exact.size ? exact : counted, own };
         },
     },
-    opencode: {
-        files() {
-            const root = path.join(
-                process.env.XDG_DATA_HOME ??
-                    path.join(homedir(), '.local', 'share'),
-                'opencode',
-            );
-            const named = process.env.OPENCODE_DB;
-            const found = existsSync(root)
-                ? readdirSync(root)
-                      .filter((f) => /^opencode.*\.db$/.test(f))
-                      .map((f) => path.join(root, f))
-                : [];
-            if (named && named !== ':memory:')
-                found.push(path.resolve(root, named));
-            return [...new Set(found)].filter((f) => existsSync(f));
-        },
-        database(db) {
-            const columns = (table) =>
-                db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table);
-            const sessions = new Map();
-            const generation = (table, messages) => {
-                if (!columns(table).length) return;
-                const totals = columns(table).some(
-                    (c) => c.name === 'tokens_input',
-                );
-                const known = new Set(sessions.keys());
-                for (const row of db.prepare(`SELECT * FROM ${table}`).all()) {
-                    if (known.has(row.id)) continue;
-                    sessions.set(row.id, {
-                        id: row.id,
-                        session: row.id,
-                        responses: new Map(),
-                        own: null,
-                        totals: totals && {
-                            input: row.tokens_input,
-                            output: row.tokens_output + row.tokens_reasoning,
-                            cache_read: row.tokens_cache_read,
-                            cache_write: row.tokens_cache_write,
-                        },
-                    });
-                }
-                for (const row of db.prepare(messages).all()) {
-                    const tokens = JSON.parse(row.tokens ?? 'null');
-                    if (!tokens || known.has(row.session_id)) continue;
-                    const n = {
-                        input: tokens.input,
-                        output: tokens.output + (tokens.reasoning ?? 0),
-                        cache_read: tokens.cache?.read ?? 0,
-                        cache_write: tokens.cache?.write ?? 0,
-                    };
-                    if (!Object.values(n).some((v) => v > 0)) continue;
-                    // A fork copies a message under a new id, with its time and tokens.
-                    const id = `${row.created} ${JSON.stringify(n)}`;
-                    sessions.get(row.session_id)?.responses.set(id, {
-                        model: row.model,
-                        calls: 1,
-                        ...n,
-                    });
-                }
-            };
-            generation(
-                'session_v2',
-                `SELECT session_id, time_created AS created,
-                    json_extract(data, '$.model.id') AS model,
-                    json_extract(data, '$.tokens') AS tokens
-                 FROM session_message WHERE type IN ('assistant', 'compaction')`,
-            );
-            generation(
-                'session',
-                `SELECT session_id, json_extract(data, '$.time.created') AS created,
-                    json_extract(data, '$.modelID') AS model,
-                    json_extract(data, '$.tokens') AS tokens
-                 FROM message WHERE json_extract(data, '$.role') = 'assistant'`,
-            );
-            return [...sessions.values()].map(({ totals, ...session }) => {
-                // opencode keeps one total for all models.
-                const models = new Set(
-                    [...session.responses.values()].map((r) => r.model),
-                );
-                if (totals && models.size === 1)
-                    session.own = new Map([[[...models][0], totals]]);
-                return session;
-            });
-        },
+    opencode: opencodeStore('opencode', 'OPENCODE_DB', /^opencode.*\.db$/),
+    'kilo-code': {
+        ...kiloDatabase,
+        files: () => [
+            ...kiloDatabase.files(),
+            ...taskFiles(extensions('kilocode.kilo-code')),
+        ],
+        session: (file) => path.basename(path.dirname(file)),
+        // Its extension counted the cached tokens in the input.
+        read: (text, file) => readTask(text, taskHistory(file), true),
     },
 };
 
@@ -356,13 +469,16 @@ function stored(db, file, size, session = null) {
 
 /** What `harness` counts in a store file, next to aioptim's numbers in `db`. */
 function count(harness, db, file) {
-    if (!harness.database) {
-        const bytes = readFileSync(file);
+    const bytes = readFileSync(file);
+    if (
+        !harness.database ||
+        !bytes.toString('latin1', 0, 15).startsWith('SQLite format')
+    ) {
         const text = file.endsWith('.zst') ? zstdDecompressSync(bytes) : bytes;
         return [
             {
                 session: harness.session(file),
-                ...harness.read(text.toString('utf8')),
+                ...harness.read(text.toString('utf8'), file),
                 stored: stored(db, file, bytes.length),
             },
         ];

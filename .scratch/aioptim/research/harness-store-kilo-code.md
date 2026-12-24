@@ -265,3 +265,32 @@ document it.
   re-read here. They come from the Cline/Roo lineage; share findings with the `cln`/`roo` tickets.
 - Whether `session_message` will replace `message`/`part` as the only written table: unknown. Watch
   migrations.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 09, from the source at `078033f` and, for the archived extension,
+`ae046ac`. **Not checked on a real session.**
+
+The database:
+
+- It has opencode's version 1 tables, so [opencode's notes](harness-store-opencode.md) hold: tokens,
+  forks, exit codes, refusals, times and read ranges. `session_message` is there too, but without
+  `session_v2`, and aioptim leaves it alone.
+- **Files.** `kilo.db`, `kilo-<channel>.db`, and `opencode-<channel>.db` from before the rename, all in
+  `<XDG data>/kilo/`. `KILO_DB` names another one.
+- **Imports.** A session made from a Claude Code or Codex one has `session.metadata.migrate`, and its
+  copied messages have no tokens. aioptim skips those messages: it reads the original.
+
+The task folders of the archived extension:
+
+- **Tokens.** `ui_messages.json`, `say: "api_req_started"`, whose text is JSON. `tokensIn` counts the
+  cached tokens too, unlike Cline's. A failed request has no tokens. Condensing the context is billed
+  (`contextCondense.cost`) without its tokens, so those are missing.
+- **Model.** Only in the `<model>` of the environment details sent with each user message.
+- **Project.** Only in the environment details: `# Current Workspace Directory (…) Files`.
+- **Errors.** `is_error`, or a JSON result with `status` `error` or `denied`, or the same as text when
+  tools are written as XML. A command's result starts with a line that has `Exit code: N`.
+- **Times.** An answer has the time it was saved. A tool has no end, so slow commands aren't found.
+- **Read ranges.** `lineRanges` or `line_range` in the input; a cut result says `Showing only N of M
+  total lines`. Several files in one read share one result, so aioptim doesn't say which were read.
+- **Subtasks.** `parentTaskId` is only in the editor's own database, so a subtask counts as a session.

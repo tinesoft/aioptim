@@ -14,8 +14,10 @@ use crate::Env;
 mod claude_code;
 mod codex;
 mod common;
+mod kilo_code;
 mod opencode;
 mod snapshot;
+mod tasks;
 
 pub(crate) use snapshot::sweep;
 use snapshot::{sidecar, Snapshot};
@@ -134,7 +136,12 @@ pub(crate) trait Adapter: Sync {
     fn read(&self, file: &StoreFile, from: &Path, only: Option<&HashSet<&str>>) -> ReadFile;
 }
 
-static REGISTRY: &[&dyn Adapter] = &[&claude_code::ClaudeCode, &codex::Codex, &opencode::OpenCode];
+static REGISTRY: &[&dyn Adapter] = &[
+    &claude_code::ClaudeCode,
+    &codex::Codex,
+    &opencode::OPENCODE,
+    &kilo_code::KiloCode,
+];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {
     REGISTRY

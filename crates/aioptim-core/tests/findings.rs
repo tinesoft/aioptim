@@ -310,7 +310,7 @@ fn sources_list_every_harness() {
     assert!(sources[1..].iter().all(|s| s.sessions == 0));
     let read: Vec<_> = sources.iter().filter(|s| s.supported).collect();
     let read: Vec<_> = read.iter().map(|s| s.name).collect();
-    assert_eq!(read, ["Claude Code", "Codex CLI", "opencode"]);
+    assert_eq!(read, ["Claude Code", "Codex CLI", "opencode", "Kilo Code"]);
 }
 
 #[test]

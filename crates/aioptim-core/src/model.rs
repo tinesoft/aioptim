@@ -177,7 +177,6 @@ pub enum Event {
     LimitReached { ts: Option<DateTime<Utc>> },
     /// Tokens the harness recorded without saying which calls used them, such as one sum for the
     /// session. They count in what the session cost, and no rule reads them.
-    #[allow(dead_code)] // the first adapters to need it come next
     Total { model: String, usage: Usage },
 }
 

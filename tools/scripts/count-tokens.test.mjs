@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { HARNESSES, compare } from './count-tokens.mjs';
+import { HARNESSES, compare, readTask } from './count-tokens.mjs';
 
 const response = (id, output, model = 'claude-opus-5-6') =>
     JSON.stringify({
@@ -179,4 +179,39 @@ test('opencode: a session in both generations of tables counts once', () => {
     );
     assert.deepEqual(b.own, new Map([['claude-opus-5-6', n]]));
     db.close();
+});
+
+test('a task: a request takes the model of its answer, and a sum is no call', () => {
+    const say = (ts, name, info) => ({
+        ts,
+        say: name,
+        text: JSON.stringify(info),
+    });
+    const log = JSON.stringify([
+        say(1, 'text', {}),
+        say(2, 'api_req_started', {
+            tokensIn: 16,
+            tokensOut: 2,
+            cacheReads: 10,
+            cacheWrites: 5,
+        }),
+        say(4, 'api_req_started', { cancelReason: 'user_cancelled' }),
+        say(5, 'subagent_usage', { tokensIn: 100, tokensOut: 3 }),
+    ]);
+    const history = [
+        { role: 'user', content: '<model>glm-5</model>', ts: 2 },
+        { role: 'assistant', content: 'ok', ts: 3 },
+    ];
+    const tokens = (cacheInInput) =>
+        [...readTask(log, history, cacheInInput).responses.values()].map(
+            ({ model, calls, input }) => [model, calls, input],
+        );
+    assert.deepEqual(tokens(true), [
+        ['glm-5', 1, 1],
+        ['glm-5', 0, 100],
+    ]);
+    assert.deepEqual(tokens(false), [
+        ['glm-5', 1, 16],
+        ['glm-5', 0, 100],
+    ]);
 });

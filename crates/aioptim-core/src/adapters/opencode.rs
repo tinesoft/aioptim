@@ -1,5 +1,5 @@
 //! opencode (`opc`): the SQLite database `<XDG data>/opencode/opencode*.db`, or the JSON files in
-//! `storage/` of the versions before 1.2.
+//! `storage/` of the versions before 1.2. Kilo Code keeps the same store under other names.
 //!
 //! See `.scratch/aioptim/research/harness-store-opencode.md`. One database can hold two
 //! generations of tables, and opencode never drops the old one. Both keep the same session ids,
@@ -10,10 +10,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, OpenFlags, Row};
+use rusqlite::{Connection, Row};
 use serde_json::Value;
 
-use super::common::{content_text, entries, first_line, str_at, u64_at, ParseErrors};
+use super::common::{
+    content_text, entries, first_line, open_db, str_at, u64_at, xdg_data, ParseErrors,
+};
 use super::{Adapter, AdapterWarning, ReadFile, StoreFile};
 use crate::model::{
     estimate_tokens, AddOn, AddOnKind, Call, Event, HarnessId, LineRange, Outcome, Replaced,
@@ -21,50 +23,67 @@ use crate::model::{
 };
 use crate::Env;
 
-pub(crate) struct OpenCode;
-
-/// `<XDG data home>/opencode`, on every OS.
-fn data_root(env: &Env) -> PathBuf {
-    env.var("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| env.home().join(".local/share"))
-        .join("opencode")
+/// opencode, or a harness built from its code that keeps the same store under other names.
+pub(crate) struct Engine {
+    pub harness: HarnessId,
+    /// Its folder in the XDG data folder.
+    pub folder: &'static str,
+    /// The variable that names another database.
+    pub db_var: &'static str,
+    /// How the names of its databases start: `opencode.db`, or `opencode-<channel>.db` for a
+    /// preview release.
+    pub db_names: &'static [&'static str],
 }
 
-/// The database `OPENCODE_DB` names, relative to the data folder.
-fn named_db(env: &Env) -> Option<PathBuf> {
-    env.var("OPENCODE_DB")
-        .filter(|v| *v != ":memory:")
-        .map(|v| data_root(env).join(v))
-        .filter(|p| p.is_file())
+pub(crate) static OPENCODE: Engine = Engine {
+    harness: HarnessId::Opc,
+    folder: "opencode",
+    db_var: "OPENCODE_DB",
+    db_names: &["opencode"],
+};
+
+impl Engine {
+    /// `<XDG data home>/<folder>`, on every OS.
+    fn data_root(&self, env: &Env) -> PathBuf {
+        xdg_data(env).join(self.folder)
+    }
+
+    /// The database the variable names, relative to the data folder.
+    fn named_db(&self, env: &Env) -> Option<PathBuf> {
+        env.var(self.db_var)
+            .filter(|v| *v != ":memory:")
+            .map(|v| self.data_root(env).join(v))
+            .filter(|p| p.is_file())
+    }
 }
 
 fn is_json(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "json")
 }
 
-impl Adapter for OpenCode {
+impl Adapter for Engine {
     fn harness(&self) -> HarnessId {
-        HarnessId::Opc
+        self.harness
     }
 
     fn stores(&self, env: &Env) -> Vec<PathBuf> {
-        let root = data_root(env);
-        let elsewhere = named_db(env).filter(|db| !db.starts_with(&root));
+        let root = self.data_root(env);
+        let elsewhere = self.named_db(env).filter(|db| !db.starts_with(&root));
         [root].into_iter().chain(elsewhere).collect()
     }
 
     fn discover(&self, env: &Env) -> Vec<StoreFile> {
-        let root = data_root(env);
-        // `opencode.db`, or `opencode-<channel>.db` for a preview release.
+        let root = self.data_root(env);
         let mut dbs: Vec<PathBuf> = entries(&root)
             .into_iter()
             .filter(|p| {
                 let name = p.file_name().unwrap_or_default().to_string_lossy();
-                name.starts_with("opencode") && name.ends_with(".db") && p.is_file()
+                self.db_names.iter().any(|n| name.starts_with(n))
+                    && name.ends_with(".db")
+                    && p.is_file()
             })
             .collect();
-        dbs.extend(named_db(env).filter(|db| !dbs.contains(db)));
+        dbs.extend(self.named_db(env).filter(|db| !dbs.contains(db)));
         if !dbs.is_empty() {
             // The first run with a database copied the JSON files into it.
             return dbs.into_iter().map(StoreFile::sqlite).collect();
@@ -79,9 +98,9 @@ impl Adapter for OpenCode {
 
     fn read(&self, file: &StoreFile, from: &Path, only: Option<&HashSet<&str>>) -> ReadFile {
         if file.sqlite {
-            read_db(file, from, only)
+            read_db(self.harness, file, from, only)
         } else {
-            read_json(&file.path)
+            read_json(self.harness, &file.path)
         }
     }
 }
@@ -105,16 +124,20 @@ fn time_at(v: &Value, key: &str) -> Option<DateTime<Utc>> {
     time(v.get("time")?.get(key)?.as_i64())
 }
 
-fn read_db(file: &StoreFile, from: &Path, only: Option<&HashSet<&str>>) -> ReadFile {
-    // Opening aioptim's own copy for writing lets SQLite replay its WAL.
-    let opened = Connection::open_with_flags(from, OpenFlags::SQLITE_OPEN_READ_WRITE)
-        .and_then(|conn| Ok((tables(&conn)?, conn)));
-    let (tables, conn) = match opened {
+fn read_db(
+    harness: HarnessId,
+    file: &StoreFile,
+    from: &Path,
+    only: Option<&HashSet<&str>>,
+) -> ReadFile {
+    let (tables, conn) = match open_db(from) {
         Ok(opened) => opened,
         Err(e) => return ReadFile::unreadable(&file.path, e.to_string()),
     };
     let has = |names: &[&str]| names.iter().all(|n| tables.contains(*n));
     let mut store = Store {
+        harness,
+        imports: imports(&conn),
         worktrees: worktrees(&conn),
         conn: &conn,
         only,
@@ -147,12 +170,6 @@ fn read_db(file: &StoreFile, from: &Path, only: Option<&HashSet<&str>>) -> ReadF
     }
 }
 
-fn tables(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
-    conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?
-        .query_map([], |r| r.get(0))?
-        .collect()
-}
-
 /// Project id to its folder, for a session that names none.
 fn worktrees(conn: &Connection) -> HashMap<String, String> {
     conn.prepare("SELECT id, worktree FROM project")
@@ -163,7 +180,17 @@ fn worktrees(conn: &Connection) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
+/// Sessions Kilo Code made from a Claude Code or Codex one.
+fn imports(conn: &Connection) -> HashSet<String> {
+    conn.prepare("SELECT id FROM session WHERE json_extract(metadata, '$.migrate') IS NOT NULL")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .unwrap_or_default()
+}
+
 struct Store<'a> {
+    harness: HarnessId,
+    /// Sessions that started as a copy of another harness's.
+    imports: HashSet<String>,
     conn: &'a Connection,
     only: Option<&'a HashSet<&'a str>>,
     worktrees: HashMap<String, String>,
@@ -225,7 +252,7 @@ impl Store<'_> {
             false => None,
         };
         for head in self.heads("session_v2")? {
-            let mut t = Transcript::new(&head);
+            let mut t = Transcript::new(self.harness, &head);
             let mut rows = messages.query([&head.id])?;
             while let Some(row) = rows.next()? {
                 let (id, kind): (String, String) = (row.get(0)?, row.get(1)?);
@@ -275,7 +302,7 @@ impl Store<'_> {
         )?;
         let mut parts = conn.prepare("SELECT data FROM part WHERE message_id = ?1 ORDER BY id")?;
         for head in self.heads("session")? {
-            let mut t = Transcript::new(&head);
+            let mut t = Transcript::new(self.harness, &head);
             let mut rows = messages.query([&head.id])?;
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;
@@ -289,6 +316,9 @@ impl Store<'_> {
                 }
                 t.message_v1(&message, &all);
             }
+            if self.imports.contains(&head.id) {
+                t.drop_import();
+            }
             self.sessions.extend(t.session(head));
         }
         Ok(())
@@ -297,7 +327,7 @@ impl Store<'_> {
 
 /// `storage/session/<project>/<id>.json`, its messages in `storage/message/<id>/`, and the parts
 /// of each in `storage/part/<message>/`. The objects are those of the version 1 tables.
-fn read_json(path: &Path) -> ReadFile {
+fn read_json(harness: HarnessId, path: &Path) -> ReadFile {
     let mut errors = ParseErrors::default();
     let mut load = |path: &Path| -> Option<Value> {
         serde_json::from_slice(&fs::read(path).ok()?)
@@ -336,7 +366,7 @@ fn read_json(path: &Path) -> ReadFile {
             .filter_map(|p| load(p))
             .collect();
         messages.sort_by_key(|m| time_at(m, "created"));
-        let mut t = Transcript::new(&head);
+        let mut t = Transcript::new(harness, &head);
         for message in &messages {
             let id = str_at(message, "id").unwrap_or_default();
             let parts: Vec<Value> = folder("part", id).iter().filter_map(|p| load(p)).collect();
@@ -349,6 +379,7 @@ fn read_json(path: &Path) -> ReadFile {
 }
 
 struct Transcript {
+    harness: HarnessId,
     /// Where the relative paths of its tools start.
     folder: PathBuf,
     events: Vec<Event>,
@@ -360,8 +391,9 @@ struct Transcript {
 }
 
 impl Transcript {
-    fn new(head: &Head) -> Self {
+    fn new(harness: HarnessId, head: &Head) -> Self {
         Transcript {
+            harness,
             folder: head.project.clone().unwrap_or_default().into(),
             events: vec![],
             first_prompt: None,
@@ -373,7 +405,7 @@ impl Transcript {
 
     fn session(self, head: Head) -> Option<Session> {
         let key = |id: String| SessionKey {
-            harness: HarnessId::Opc,
+            harness: self.harness,
             id,
         };
         let last = self.events.iter().filter_map(Event::ts).max();
@@ -391,6 +423,19 @@ impl Transcript {
             used: Some(self.used),
             events: self.events,
         })
+    }
+
+    /// Drops what was copied from another harness's session, which records no tokens here. That
+    /// harness's own adapter reads the original.
+    fn drop_import(&mut self) {
+        let billed = |e: &Event| matches!(e, Event::Call(c) if c.usage.is_some());
+        let own = self.events.iter().position(billed);
+        let copied = &self.events[..own.unwrap_or(self.events.len())];
+        // The first call of its own answers the last prompt before it.
+        let asked = |e: &Event| matches!(e, Event::Prompt { .. });
+        let prompt = own.and_then(|_| copied.iter().rposition(asked));
+        let end = prompt.unwrap_or(copied.len());
+        self.events.drain(..end);
     }
 
     fn prompt(&mut self, text: &str, ts: Option<DateTime<Utc>>) {
@@ -496,7 +541,8 @@ impl Transcript {
         // A fork gives the messages it copies new ids, but keeps their time and tokens.
         let id = created.map(|c| {
             format!(
-                "opc {} {} {} {} {}",
+                "{} {} {} {} {} {}",
+                self.harness.code(),
                 c.timestamp_millis(),
                 usage.input,
                 usage.output,
@@ -625,7 +671,7 @@ fn count(v: &Value, key: &str) -> u64 {
 fn kind(name: &str) -> ToolKind {
     match name {
         "read" => ToolKind::Read,
-        "grep" | "glob" | "list" => ToolKind::Search,
+        "grep" | "glob" | "list" | "semantic_search" => ToolKind::Search,
         "edit" | "write" | "patch" | "multiedit" | "apply_patch" => ToolKind::Edit,
         "shell" | "bash" => ToolKind::Shell,
         "subagent" | "task" => ToolKind::Subagent,

@@ -125,6 +125,15 @@ impl Chat {
         self
     }
 
+    /// Forgets the tokens of every response so far, as an import from another harness does.
+    pub fn untracked(&mut self) -> &mut Self {
+        for m in self.messages.iter_mut().filter(|m| m.role == "assistant") {
+            m.data["tokens"] = json!({"input": 0, "output": 0, "reasoning": 0,
+                "cache": {"read": 0, "write": 0}});
+        }
+        self
+    }
+
     /// The model's summary, which replaces the context.
     pub fn compaction(&mut self) -> &mut Self {
         let time = json!({"created": self.clock});
@@ -363,9 +372,13 @@ pub fn root(home: &Path) -> PathBuf {
     home.join(".local/share/opencode")
 }
 
-/// opencode's database, open the way opencode keeps it: what is written stays in the `-wal` file.
+/// opencode's database.
 pub fn database(home: &Path) -> Connection {
-    let path = root(home).join("opencode.db");
+    open(&root(home).join("opencode.db"))
+}
+
+/// A database open the way opencode keeps it: what is written stays in the `-wal` file.
+pub fn open(path: &Path) -> Connection {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let db = Connection::open(path).unwrap();
     db.pragma_update(None, "journal_mode", "WAL").unwrap();
