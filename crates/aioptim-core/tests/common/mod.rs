@@ -9,6 +9,7 @@ pub mod copilot_vscode;
 pub mod cursor;
 pub mod droid;
 pub mod goose;
+pub mod kiro;
 pub mod opencode;
 pub mod qwen;
 pub mod rollout;

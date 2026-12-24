@@ -188,3 +188,40 @@ with real captures:
   how to tell IDE-origin from CLI-origin sessions.
 - `<workspace-hash>` derivation; the full `payload.type` set; whether git branch is recorded anywhere.
 - Whether CLI V3 can `--resume-id` an IDE session.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 21. **Not checked on a real session.** Sources: the open predecessor of the
+command line, [`aws/amazon-q-developer-cli`](https://github.com/aws/amazon-q-developer-cli) (`15cc8f3`,
+primary for the database); and tools that read real sessions:
+[`getagentseal/codeburn`](https://github.com/getagentseal/codeburn) (`1abd53d`, `docs/providers/kiro.md`,
+`src/providers/kiro.ts`), [`kenn-io/agentsview`](https://github.com/kenn-io/agentsview) (`5503b1a`,
+`internal/parser/kiro*.go`) and [`mxmehl/kiro-cli-history`](https://github.com/mxmehl/kiro-cli-history) (`950ba9b`).
+
+- **Tokens.** None. The usage records count **credits**: `usage_summary.promptTurnSummaries[]` has `unit`
+  `credit`, `usage` and `usedTools` in store A, and `metering_usage[]` has `value` and `unit` `credit` in B. The
+  `RequestMetadata` of C and D has times, sizes and a model, and no tokens. So Kiro stays in the behaviour tier.
+- **A.** A line is `{id, timestamp, payload}`, with the time as text or in milliseconds. `payload.type` is `user`,
+  `assistant`, `turn_start`, `turn_end`, `tool_call` (`toolName`, `toolCallId`, `args`), `tool_result` (`toolCallId`,
+  `content`, `success`), `sub_agent_start` (`subSessionId`, `subAgentName`), `sub_agent_complete` (`status`, `response`,
+  `errorMessage`), `usage_summary` or `session_metadata`. Record ids repeat, so they can't tell a copy.
+  A subagent's own messages are in `sub-executions/<subSessionId>.jsonl`.
+- **B.** `AssistantMessage` has blocks `toolUse` (`toolUseId`, `name`, `input`), and `ToolResults` has blocks
+  `toolResult` (`toolUseId`, `content`, `status` `success` or `error`). Only a `Prompt` has a time.
+- **C and D.** Each entry of `history` has `user.content` (`Prompt`, `ToolUseResults` or `CancelledToolUses`),
+  `assistant` (`Response` or `ToolUse`) and `request_metadata`.
+- **Tools.** C and D: `fs_read` with `operations` (`mode` `Line`, `Directory`, `Search` or `Image`; `start_line` and
+  `end_line`, negative from the end), `fs_write` with `old_str` and `new_str`, `execute_bash`. The newer
+  `crates/agent` of the same source has the names of B: `read` with `offset` (lines to skip) and `limit`, `write` with
+  `oldStr` and `newStr`, `shell`. A shell result is JSON with `exit_status`, `stdout` and `stderr`: a status other than 0
+  is a failed command, though the tool itself succeeded.
+- **Refused.** The result starts with `Tool use was cancelled`, `was denied` or `was rejected`.
+- **Times.** Nothing says how long the user took to allow a tool, so no tool gets a duration.
+- **Add-ons.** Not read.
+
+Not read at all: store E (version 0 of the editor). Its tools are barely described, and Kiro offers to migrate
+its sessions to A.
+
+To check on a real session: the tool names and the keys of `args` in A (only `path` was seen in a reader's test, and
+the rest is taken from B); whether a shell command that fails has `success` false in A; that B has the shapes of
+`crates/agent`; what a compaction leaves in each store; and where the database is on Windows.

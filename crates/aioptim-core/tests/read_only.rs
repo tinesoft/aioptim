@@ -14,6 +14,7 @@ use common::copilot_vscode;
 use common::cursor::{self, Composer};
 use common::droid;
 use common::goose::{self, Recipe};
+use common::kiro;
 use common::opencode::{database, open, root, Chat};
 use common::qwen;
 use common::rollout::Rollout;
@@ -161,6 +162,15 @@ fn stores_and_projects_stay_untouched() {
         }
         conversation.save(home, "antigravity-cli");
     }
+    let mut chat = kiro::Chat::new(1, &m.project());
+    let mut row = kiro::Row::new("b", &m.project());
+    for _ in 0..3 {
+        chat.tool("read", json!({"path": "p.rs"}), &output(5000), true);
+        let text = json!({"Text": output(5000)});
+        row.tool("fs_read", json!({"path": "p.rs"}), text, "Success");
+    }
+    chat.say().save(home);
+    row.say().save(&kiro::database(home));
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -186,6 +196,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Cpv,
             HarnessId::Cpc,
             HarnessId::Vib,
+            HarnessId::Kir,
             HarnessId::Agy,
             HarnessId::Zed
         ]

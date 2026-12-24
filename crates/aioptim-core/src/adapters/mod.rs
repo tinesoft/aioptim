@@ -24,6 +24,7 @@ mod events;
 mod factory_droid;
 mod goose;
 mod kilo_code;
+mod kiro;
 mod opencode;
 mod qwen;
 mod snapshot;
@@ -181,6 +182,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &copilot_vscode::CopilotVsCode,
     &copilot_cli::CopilotCli,
     &antigravity::Antigravity,
+    &kiro::Kiro,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

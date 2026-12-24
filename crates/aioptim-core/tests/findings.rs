@@ -326,6 +326,7 @@ fn sources_list_every_harness() {
             "Copilot VS Code",
             "Copilot CLI",
             "Vibe",
+            "Kiro",
             "Antigravity",
             "Zed"
         ]
