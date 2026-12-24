@@ -6,7 +6,7 @@ See the [spec](../spec.md).
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] Runs through Claude Code, Codex CLI or opencode with tools off; exact flags checked in their docs
 - [x] Shows what is sent and what it costs, and asks
