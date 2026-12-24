@@ -343,3 +343,32 @@ fn names_warnings_and_a_line_being_written() {
         ["unknown format: history mode future"]
     );
 }
+
+#[test]
+fn a_patch_that_undoes_another_is_a_revert() {
+    let m = Machine::new();
+    let patch = |old: &str, new: &str| {
+        format!(
+            "*** Begin Patch\n*** Update File: src/a.rs\n@@\n ctx\n-{old}\n+{new}\n*** End Patch\n"
+        )
+    };
+    twice(&m, |r| {
+        for (old, new) in [("a", "b"), ("b", "a"), ("a", "c"), ("c", "a")] {
+            let id = r.ask("apply_patch", json!({"input": patch(old, new)}));
+            r.answer(&id, "Success. Updated the following files:\nM src/a.rs\n");
+            r.tokens((10_000, 9_000, 100));
+        }
+        r.calls(1);
+    });
+    assert_eq!(m.finding(RuleId::EditRevert).evidence[0].label, "2 reverts");
+}
+
+#[test]
+fn a_correction_is_read_from_what_the_user_wrote() {
+    let m = Machine::new();
+    twice(&m, |r| {
+        r.calls(1);
+        r.user("Don't mock the postgres database.").calls(1);
+    });
+    assert_eq!(m.findings(RuleId::RepeatedCorrection).len(), 1);
+}

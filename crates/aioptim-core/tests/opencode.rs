@@ -357,3 +357,46 @@ fn every_channel_is_read_and_unknown_tables_are_reported() {
     assert_eq!(opc.problems[0], "unknown format: no session tables");
     assert!(opc.problems[1].starts_with("1 unreadable record (bad: "));
 }
+
+fn reads_again(c: &mut Chat, pruned: bool) {
+    let shown = json!({"truncated": false});
+    for _ in 0..3 {
+        c.read("src/a.rs", json!({}), &output(5000), shown.clone());
+        if pruned {
+            c.prune_last();
+        }
+    }
+    c.calls(1);
+}
+
+#[test]
+fn a_result_that_opencode_dropped_may_be_read_again() {
+    for store in [Store::V1, Store::Json] {
+        for (pruned, findings) in [(false, 1), (true, 0)] {
+            let m = Machine::new();
+            for id in ["ses_a", "ses_b"] {
+                let mut chat = Chat::new(id, &m.project());
+                reads_again(&mut chat, pruned);
+                save(&m, store, &chat);
+            }
+            let found = m.findings(RuleId::ReRead).len();
+            assert_eq!(found, findings, "{store:?}, pruned: {pruned}");
+        }
+    }
+}
+
+#[test]
+fn a_context_billed_as_fresh_input_after_a_pause_is_a_cache_gap() {
+    everywhere(
+        |c| {
+            c.call((50_000, 100, 0, 0, 0));
+            c.wait(301).prompt("and now?");
+            c.call((51_000, 100, 0, 0, 0));
+        },
+        |m, store| {
+            let f = m.finding(RuleId::CacheGap);
+            let label = "1×, 50k tokens written again";
+            assert_eq!(f.evidence[0].label, label, "{store:?}");
+        },
+    );
+}

@@ -180,6 +180,13 @@ impl Chat {
         )
     }
 
+    /// The last tool's result is dropped from the context, as versions 1 record it.
+    pub fn prune_last(&mut self) -> &mut Self {
+        self.messages.last_mut().unwrap().parts[0]["state"]["time"]["compacted"] =
+            json!(self.clock);
+        self
+    }
+
     /// A copy under another id, as a fork is: new message ids, the same times and tokens.
     pub fn fork(&self, id: &str) -> Chat {
         Chat {

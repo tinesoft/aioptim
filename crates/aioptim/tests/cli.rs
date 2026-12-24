@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::Machine;
+use common::{write, Machine, Transcript};
 
 #[test]
 fn findings_show_what_to_change_and_the_sessions_behind_it() {
@@ -44,6 +44,26 @@ fn json_gives_one_finding_per_line() {
     assert_eq!(findings[0]["fix"]["diff"][0]["change"], "add");
     assert!(findings[0]["saving"]["tokens"].as_u64().unwrap() > 0);
     assert_eq!(findings[0]["id"].as_str().unwrap().len(), 8);
+}
+
+#[test]
+fn findings_about_the_users_own_setup_have_a_section_of_their_own() {
+    let m = Machine::new();
+    let bare = "# Me\n\n- Never mock the database.\n";
+    write(&m.home.path().join(".claude/CLAUDE.md"), bare);
+    for id in ["s1", "s2"] {
+        let mut t = Transcript::new(id, &m.project(), 1);
+        t.calls(1).save(m.home.path());
+    }
+    let out = m.ok(&["findings", "--since", "all"]);
+    let (_, global) = out.split_once("Your global setup (every project)").unwrap();
+    assert!(global.contains("Say what to do instead, in ~/.claude/CLAUDE.md"));
+
+    let json = m.ok(&["findings", "--since", "all", "--json"]);
+    let finding: serde_json::Value = serde_json::from_str(json.trim()).unwrap();
+    assert_eq!(finding["rule"], "bare-prohibition");
+    assert_eq!(finding["global"], true);
+    assert!(finding["fix"]["brief"].is_string());
 }
 
 #[test]

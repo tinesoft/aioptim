@@ -24,11 +24,18 @@ pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
     let mut last: Option<(&Call, Option<DateTime<Utc>>)> = None;
     let mut before = None;
     let mut prompted = false;
+    // The harness writes the context anew when it drops old results.
+    let pruned: Vec<DateTime<Utc>> = t.tools().filter_map(|(_, tool)| tool.pruned).collect();
     for event in t.events {
         match event {
             // A cache lost while the user waits for a limit to reset is not theirs to fix.
             Event::Compaction { .. } | Event::LimitReached { .. } => last = None,
             Event::Call(call) => {
+                last = last.filter(|(_, sent)| {
+                    !pruned
+                        .iter()
+                        .any(|at| *sent <= Some(*at) && Some(*at) <= call.ts)
+                });
                 if let Some((cause, tokens)) =
                     last.and_then(|(prev, sent)| lost(prev, sent, call, prompted))
                 {

@@ -238,6 +238,25 @@ fn secrets_never_reach_a_report_or_the_database() {
 }
 
 #[test]
+fn a_change_with_a_secret_in_it_is_left_to_the_user() {
+    let secret = "sk-ant-api03-hJ7qX2vL9mRt4WbZhJ7qX2vL9mRt4WbZ";
+    let m = Machine::new();
+    m.write(
+        "CLAUDE.md",
+        &format!("Main: `src/main.rs`, with key {secret}\n"),
+    );
+    m.write("crates/app/main.rs", "");
+    m.twice(|t| {
+        t.calls(1);
+    });
+    let fix = m.finding(RuleId::StaleLine).fix;
+    // Written as it is shown, the change would replace the secret.
+    assert!(fix.edits.is_empty());
+    assert!(!format!("{fix:?}").contains("hJ7qX2vL9mRt4WbZ"), "{fix:?}");
+    assert!(fix.brief.is_some());
+}
+
+#[test]
 fn the_database_holds_no_session_text() {
     let m = Machine::new();
     m.twice(|t| {
@@ -249,8 +268,13 @@ fn the_database_holds_no_session_text() {
             .read("privatefile.rs", 5000)
             .read("privatefile.rs", 5000)
             .calls(1);
+        t.prompt("Don't rename private helpers in privatefolder.");
+        t.prompt(&"private pasted line\n".repeat(12)).calls(1);
+        t.tool("mcp__privateserver__privatetool", json!({}), 1, "ok", false);
+        t.tool("Skill", json!({"skill": "privateskill"}), 1, "ok", false);
+        t.edit("privatefolder/privatefile.rs").calls(1);
     });
-    assert_eq!(m.only().findings.len(), 2);
+    assert_eq!(m.only().findings.len(), 3);
     for (path, _, bytes) in snapshot(m.data.path()) {
         let text = String::from_utf8_lossy(&bytes).to_lowercase();
         assert!(!text.contains("private"), "{}", path.display());
