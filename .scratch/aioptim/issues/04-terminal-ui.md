@@ -6,7 +6,7 @@ See the [spec](../spec.md).
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Fixes, finding, spend, sessions, before/after, sources and settings
 - [x] Both themes, three accents, mouse and keyboard as in the design
