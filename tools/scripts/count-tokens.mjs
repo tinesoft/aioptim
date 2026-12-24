@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode, copilot-cli, antigravity, grok)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode, copilot-cli, antigravity, grok, aider)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -1255,6 +1255,46 @@ export const HARNESSES = {
                     });
                 }
             }
+            return { responses, own: null };
+        },
+    },
+    aider: {
+        // Run this in the project. Its file has all its sessions, which are counted together here.
+        files() {
+            const file = path.resolve(
+                process.env.AIDER_CHAT_HISTORY_FILE ?? '.aider.chat.history.md',
+            );
+            return existsSync(file) ? [file] : [];
+        },
+        session: (file) => file,
+        read(text) {
+            const responses = new Map();
+            let model = '';
+            text.split(/\r?\n/).forEach((line, at) => {
+                if (line.startsWith('# aider chat started at ')) model = '';
+                const named = /^> (?:Main model|Models?): (.+?)⚡? with /u;
+                model = named.exec(line)?.[1] ?? model;
+                if (!line.startsWith('> Tokens: ')) return;
+                const number = (what) => {
+                    const found = new RegExp(`([\\d.,]+)(k?) ${what}`).exec(
+                        line,
+                    );
+                    if (!found) return 0;
+                    const n = Number(found[1].replaceAll(',', ''));
+                    return Math.round(n * (found[2] ? 1000 : 1));
+                };
+                const cache_write = number('cache write');
+                const cache_read = number('cache(?:d| hit)');
+                const input = number('sent') - cache_write;
+                responses.set(`${line} ${at}`, {
+                    model,
+                    calls: 1,
+                    input: input < cache_read ? input : input - cache_read,
+                    output: number('received'),
+                    cache_read,
+                    cache_write,
+                });
+            });
             return { responses, own: null };
         },
     },

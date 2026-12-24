@@ -679,3 +679,26 @@ test('grok: each turn has its sum, and a fork leaves out the ones it copied', ()
         ],
     );
 });
+
+test('aider: each message has a rounded count, with the cached tokens in it or not', () => {
+    const { responses } = HARNESSES.aider.read(
+        [
+            '# aider chat started at 2026-12-10 12:00:00',
+            '> Main model: sonnet with diff edit format  ',
+            '> Tokens: 11k sent, 2.0k cache write, 5.0k cache hit, 1.5k received.',
+            '> Model: haiku⚡ with whole edit format  ',
+            '> Tokens: 500 sent, 1,290 cached, 72 received. Cost: $0.01 message.  ',
+        ].join('\n'),
+    );
+    const numbers = [...responses.values()].map((r) => [
+        r.model,
+        r.input,
+        r.output,
+        r.cache_read,
+        r.cache_write,
+    ]);
+    assert.deepEqual(numbers, [
+        ['sonnet', 4000, 1500, 5000, 2000],
+        ['haiku', 500, 72, 1290, 0],
+    ]);
+});
