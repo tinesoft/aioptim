@@ -41,16 +41,16 @@ no tests, no merge-commit guard) and says nothing. Give each worktree its own in
 
 ### Layout
 
-| Path                      | What                                                                        |
-| ------------------------- | --------------------------------------------------------------------------- |
-| `crates/aioptim-core`     | The library: adapters, rules, savings, prices, redaction, the database      |
-| `crates/aioptim`          | The `aioptim` binary: the command line and the price download               |
-| `packages/aioptim`        | The npm shim `@aioptim/cli` (per-platform packages are built at release)    |
-| `docs/design`             | The design: `Main.dc.html` (terminal UI prototype), `Logos.dc.html`         |
-| `docs/adr`, `GLOSSARY.md` | Decisions and the domain vocabulary (harness, rule, hit, finding, …)        |
-| `.scratch/aioptim`        | The approved spec, what is left to build, and notes on each harness's store |
-| `assets`                  | Icons and README images (generated, see below)                              |
-| `tools/scripts`           | Release packaging, npm publish, icon export, history and test checks        |
+| Path                      | What                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------ |
+| `crates/aioptim-core`     | The library: adapters, rules, savings, prices, redaction, the database         |
+| `crates/aioptim`          | The `aioptim` binary: the command line, the terminal UI and the price download |
+| `packages/aioptim`        | The npm shim `@aioptim/cli` (per-platform packages are built at release)       |
+| `docs/design`             | The design: `Main.dc.html` (terminal UI prototype), `Logos.dc.html`            |
+| `docs/adr`, `GLOSSARY.md` | Decisions and the domain vocabulary (harness, rule, hit, finding, …)           |
+| `.scratch/aioptim`        | The approved spec, what is left to build, and notes on each harness's store    |
+| `assets`                  | Icons and README images (generated, see below)                                 |
+| `tools/scripts`           | Release packaging, npm publish, icon export, history and test checks           |
 
 ---
 
@@ -150,7 +150,7 @@ Run tests and lint through Nx rather than plain `cargo`. Nx builds each crate in
 `dist/target/<crate>` and caches the result; plain `cargo` builds in `dist/target/debug`, so the
 next Nx run (the pre-commit hook included) compiles everything again.
 
-Tests drive aioptim through one of two seams and check what a user or a script would see. They
+Tests drive aioptim through one of three seams and check what a user or a script would see. They
 never assert on private functions or SQL. CI enforces the seams: `tools/scripts/check-test-seams.mjs`
 fails on a `#[cfg(test)]` module under `crates/*/src`.
 
@@ -159,6 +159,13 @@ fails on a `#[cfg(test)]` module under `crates/*/src`.
    Code does. Never commit a real session.
 2. **The real binary as a subprocess** (`crates/aioptim/tests`), with only the variables a clean
    machine has.
+3. **The terminal UI's `App`, drawn on ratatui's test terminal** (`crates/aioptim/tests/tui.rs`).
+   `Tui` (`tests/common/tui.rs`) presses keys, clicks on text and reads the screen, on a fake home
+   and a fixed clock.
+
+Every screen has an [insta](https://insta.rs) snapshot in each theme: the text, then the colours of
+each row. After a change you meant, run the tests with `INSTA_UPDATE=always` and read the diff of
+`crates/aioptim/tests/snapshots`. A new adapter changes the snapshots of the sources screen.
 
 Point `AIOPTIM_HOME` at an empty folder when you run aioptim by hand, so your real database stays
 untouched. It still reads your real sessions:

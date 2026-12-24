@@ -20,7 +20,7 @@ The [interactive terminal mock](https://claude.ai/artifact/Sg5F5A2CVYG5ekEtdxbPE
 
 | Command | What it does |
 | --- | --- |
-| `aioptim` | Opens the terminal UI on ranked fixes |
+| `aioptim` | Opens the terminal UI on ranked fixes. Without a terminal, or with the options of `findings`, prints the findings |
 | `aioptim findings [--project <path>] [--harness cla,cdx] [--since 30d] [--json]` | Prints findings as text or JSON lines |
 | `aioptim fix <finding>` | Prints the diff, then asks before applying it |
 | `aioptim undo [<fix>]` | Restores the backup, after asking. Without a fix, lists those applied and whether they worked |

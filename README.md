@@ -28,8 +28,8 @@ the sessions behind it, an estimated saving and a fix.
 
 > [!NOTE]
 > **Early version.** It reads Claude Code, Codex CLI, opencode, Kilo Code, Qwen Code, goose, Factory
-> Droid, Cline, Continue, Vibe and Zed, prints findings and applies their fixes. Only Claude Code is
-> checked on real sessions. The terminal UI and the other harnesses come next: see
+> Droid, Cline, Continue, Vibe and Zed, shows findings and applies their fixes. Only Claude Code is
+> checked on real sessions. The LLM retro, the reports and the other harnesses come next: see
 > the [spec](.scratch/aioptim/spec.md). It is not on npm or crates.io yet.
 
 ## Install
@@ -45,7 +45,8 @@ cargo install --path crates/aioptim
 ## Use
 
 ```sh
-aioptim                                  # what to change, in every project
+aioptim                                  # open the terminal UI
+aioptim findings                         # what to change, in every project, as text
 aioptim findings --project .             # only this project
 aioptim findings --since 90d             # look back further (or: --since all)
 aioptim findings --min-sessions 3        # ask for more evidence
@@ -57,6 +58,11 @@ aioptim sources                          # each harness, and what it lets aiopti
 aioptim prices                           # the date of the model prices
 aioptim prices update                    # download newer ones, after asking
 ```
+
+In the terminal UI, `1` to `4` change the view (fixes, spend, sessions, before and after), `enter`
+opens a finding, `a` shows what its fix changes and asks before it writes, `u` takes a fix back, and
+`?` lists every key. The mouse works too. It needs 100×30 cells, and is usable while it reads your
+sessions for the first time.
 
 ## What it finds
 
@@ -79,10 +85,10 @@ Dollars are API prices, not what a subscription costs you.
 ## Your data
 
 - **Session stores are only read.** A project or your own setup changes only when you say yes to the
-  diff that `aioptim fix` shows. aioptim never commits to Git.
+  diff that aioptim shows. aioptim never commits to Git.
 - **Every fix can be undone.** The files are backed up first, in aioptim's own folder. Undoing keeps
   what you edited since, and says so when it can't.
-- **No network**, except `aioptim prices update`, which asks first.
+- **No network**, except when you update the prices, which asks first.
 - **Numbers only.** aioptim keeps numbers about each session after your harness deletes it, but no
   session text, command or prompt.
 - **Secrets are redacted** in everything it shows.
@@ -93,12 +99,16 @@ moves it, and the settings, elsewhere.
 
 ## Settings
 
-`~/.aioptim/config.toml`; every line is optional:
+`~/.aioptim/config.toml`, which the settings screen (`s`) writes too; every line is optional:
 
 ```toml
 since_days = 30            # how far back to look; 0 for everything
 min_sessions = 2           # how many sessions must show a problem
-subscriptions = ["cla"]    # harnesses you pay by subscription: shows no dollars
+subscriptions = ["cla"]    # harnesses you pay by subscription: shows no dollars; or "all"
+ignored = ["1a2b3c4d"]     # findings you don't want to see, by id
+theme = "dark"             # or "light"
+accent = "amber"           # or "teal", "indigo"
+open_on = "fixes"          # or "spend", "sessions"
 
 [prices."my-model"]        # dollars per million tokens, over the price table
 input = 2.0

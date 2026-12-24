@@ -12,9 +12,9 @@ The spec is `.scratch/aioptim/spec.md`, a copy of the doc https://claude.ai/arti
 
 | Design                                       | Code                                                            |
 | -------------------------------------------- | --------------------------------------------------------------- |
-| `v*()` methods (cell geometry, copy)         | `crates/aioptim/src/ui/*` (ratatui), one screen per method; not built yet |
-| `C(k)` colour keys, `theme` / `accent`       | `crates/aioptim/src/theme.rs`; not built yet                    |
-| `press(k)`, `onKey`, `modal` names           | the TUI's key handling and modal stack; not built yet           |
+| `v*()` methods (cell geometry, copy)         | `crates/aioptim/src/ui/*` (ratatui), one module per screen |
+| `C(k)` colour keys, `theme` / `accent`       | `crates/aioptim/src/theme.rs`                                   |
+| `press(k)`, `onKey`, `modal` names           | `press`, `view_key` and `modal_key` in `crates/aioptim/src/app/mod.rs` |
 | `H` table (harness chips, tiers)             | `harnesses!` in `crates/aioptim-core/src/model.rs`              |
 | `F` list (titles, reasons, fixes)            | `crates/aioptim-core/src/findings/describe.rs` and `setup_rules.rs` |
 
