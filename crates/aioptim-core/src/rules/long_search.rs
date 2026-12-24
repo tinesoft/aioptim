@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::model::{Event, ToolKind};
 
 const MIN_CALLS: usize = 15;
@@ -46,19 +46,19 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
     if calls.len() < MIN_CALLS {
         return vec![];
     }
-    let (mut waste, mut ms) = (Waste::default(), 0);
+    let (mut text, mut ms) = (vec![], 0);
     for &i in &calls {
         // What was read in the folder was needed.
         let found = t.touched(i).iter().any(|p| p.starts_with(folder));
         if let (false, true, Event::Tool(tool)) = (found, !taken.contains(&i), &t.events[i]) {
             taken.insert(i);
-            waste.add(t.waste(i, tool.output_tokens));
+            text.push((i, tool.output_tokens));
             ms += tool.duration_ms();
         }
     }
     let n = calls.len();
     vec![Hit {
-        waste,
+        text,
         ms,
         ..Hit::new(
             RuleId::LongSearch,

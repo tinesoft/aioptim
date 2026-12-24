@@ -19,7 +19,7 @@ pub(super) const NO_CAUSE: &str = "no recorded cause";
 pub(super) const PAUSE: &str = "idle pause";
 
 pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
-    let mut found: BTreeMap<(RuleId, &str), (u64, u64)> = BTreeMap::new();
+    let mut found: BTreeMap<(RuleId, &str), (usize, u64)> = BTreeMap::new();
     // The last call, and when it was sent: right after the event before it.
     let mut last: Option<(&Call, Option<DateTime<Utc>>)> = None;
     let mut before = None;
@@ -57,17 +57,16 @@ pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
     found
         .into_iter()
         .map(|((rule, cause), (count, tokens))| Hit {
-            shared: false,
-            rule,
-            subject: cause.to_owned(),
-            count,
             waste: Waste {
                 rewritten: tokens,
                 ..Waste::default()
             },
-            ms: 0,
-            label: format!("{count}×, {}k tokens written again", tokens / 1000),
-            detail: None,
+            ..Hit::new(
+                rule,
+                cause,
+                count,
+                format!("{count}×, {}k tokens written again", tokens / 1000),
+            )
         })
         .collect()
 }

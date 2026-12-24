@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::model::{Event, Outcome, Replaced, ToolKind};
 
 const MIN_REVERTS: usize = 2;
@@ -59,15 +59,15 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
         .into_iter()
         .filter(|(_, f)| f.reverts >= MIN_REVERTS)
         .map(|(path, f)| {
-            let (mut waste, mut ms) = (Waste::default(), 0);
+            let (mut text, mut ms) = (vec![], 0);
             for i in f.lost {
                 if let (true, Event::Tool(tool)) = (taken.insert(i), &t.events[i]) {
-                    waste.add(t.waste(i, tool.output_tokens));
+                    text.push((i, tool.output_tokens));
                     ms += tool.duration_ms();
                 }
             }
             Hit {
-                waste,
+                text,
                 ms,
                 ..Hit::new(
                     RuleId::EditRevert,

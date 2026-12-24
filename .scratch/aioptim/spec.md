@@ -149,7 +149,7 @@ Tokens are weighted by price, because a cached token costs far less than a fresh
 - **Time** is active time: the length of a command or a model turn. Gaps while the user is away do not count.
 - **Impact** is the larger of two shares: the finding’s share of the project’s weighted tokens, and its share of active time. 5% or more is high, 2.5% or more is medium, the rest is low.
 - **The cost of a fix** is subtracted from its saving. A new line in an always-loaded file costs its tokens in every session.
-- **Totals say “up to”.** Two findings can claim the same tokens, so the total counts each call once.
+- **Totals say “up to”.** Two findings can claim the same tokens or the same time, so a total counts each once. It can be smaller than the sum of its findings.
 - **Dollars** are labelled “at API prices”. Harnesses marked as a subscription show none.
 
 Prices come from [models.dev](https://models.dev), bundled with each release with their date. A model missing from the table gets tokens but no dollars, and prices can be overridden in the config.

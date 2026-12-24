@@ -123,7 +123,7 @@ impl<'a> Scope<'a> {
         if self.global || self.path.is_empty() {
             return Ok(());
         }
-        let Some(kept) = Kept::read(&path(self.env, self.path))? else {
+        let Some(kept) = Kept::read(&path(self.setting.env, self.path))? else {
             return Ok(());
         };
         for v in kept.verdicts {
@@ -153,7 +153,7 @@ impl<'a> Scope<'a> {
         let id = short_id(finding_hash(self.path, rule, &subject));
         let edits = match self.edits(&f.edits) {
             Some(edits) => edits,
-            None if self.applied.contains_key(&id) => vec![],
+            None if self.setting.applied.contains_key(&id) => vec![],
             None => return Ok(None),
         };
         let kind = match rule {
@@ -208,6 +208,12 @@ impl<'a> Scope<'a> {
             fix,
         };
         let mut finding = self.finding(rule, &subject, said, &seen, shown);
+        finding.claim.loaded = seen.iter().map(|s| (s.row.id, s.weighted)).collect();
+        for e in &f.edits {
+            let lines = (e.first..).zip(&e.old);
+            let lines = lines.map(|(n, l)| (e.file.clone(), n, estimate_tokens(l) + 1));
+            finding.claim.lines.extend(lines);
+        }
         finding.retro = Some(Verdict::Found);
         Ok(Some(finding))
     }

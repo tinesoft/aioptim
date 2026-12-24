@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::model::{Event, LineRange, Outcome, ToolKind};
 
 const MIN_READS: u64 = 3;
@@ -84,24 +84,19 @@ pub(super) fn detect(t: &Timeline, root: Option<&Path>, taken: &mut HashSet<usiz
         if f.kept.is_empty() {
             continue;
         }
-        let mut waste = Waste::default();
-        for &(i, tokens) in &f.kept {
-            if taken.insert(i) {
-                waste.add(t.waste(i, tokens));
-            }
-        }
+        let count = f.kept.len();
+        f.kept.retain(|(i, _)| taken.insert(*i));
         let shown = root
             .and_then(|r| path.strip_prefix(r).ok())
             .unwrap_or(&path);
         hits.push(Hit {
-            shared: false,
-            rule: RuleId::ReRead,
-            subject: shown.display().to_string(),
-            count: f.kept.len() as u64,
-            waste,
-            ms: 0,
-            label: format!("read {}×", f.longest),
-            detail: None,
+            text: f.kept,
+            ..Hit::new(
+                RuleId::ReRead,
+                shown.display().to_string(),
+                count,
+                format!("read {}×", f.longest),
+            )
         });
     }
     hits

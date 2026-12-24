@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::describe::{by_hand, written};
+use super::total::Claim;
 use super::{evidence, main_model, roots, weigh, Finding, Said, Scope, Seen, EVIDENCE};
 use crate::db::finding_hash;
 use crate::facts::Fact;
@@ -45,6 +46,15 @@ pub(super) struct SetupFinding {
     pub finding: Finding,
     /// Folders whose long searches this finding explains.
     pub explains: Vec<String>,
+}
+
+impl SetupFinding {
+    /// It is about these lines of a file, by their number.
+    fn lines<'l>(mut self, file: &str, lines: impl Iterator<Item = (usize, &'l String)>) -> Self {
+        let claim = lines.map(|(n, line)| (file.to_owned(), n, estimate_tokens(line) + 1));
+        self.finding.claim.lines = claim.collect();
+        self
+    }
 }
 
 /// An agent file, and the harnesses that load it.
@@ -88,7 +98,7 @@ impl<'a> Scope<'a> {
         for harness in super::harnesses(self.rows.iter().copied()) {
             let loaded = match self.root {
                 Some(root) => setup::loaded_files(root, harness),
-                None => setup::user_files(self.env, harness),
+                None => setup::user_files(self.setting.env, harness),
             };
             for file in loaded {
                 files.entry(file).or_default().push(harness);
@@ -115,7 +125,7 @@ impl<'a> Scope<'a> {
 
     /// `path` as it is shown.
     fn shown(&self, name: &str) -> String {
-        self.env.tilde(Path::new(name))
+        self.setting.env.tilde(Path::new(name))
     }
 
     /// The sessions of these harnesses, each with what `tokens` in an always-loaded file cost it.
@@ -146,8 +156,10 @@ impl<'a> Scope<'a> {
             .take(EVIDENCE)
             .map(|s| evidence(s.row, None, label.to_owned()))
             .collect();
+        let mut finding = self.finding(rule, subject, said, &seen, shown);
+        finding.claim.loaded = seen.iter().map(|s| (s.row.id, s.weighted)).collect();
         Some(SetupFinding {
-            finding: self.finding(rule, subject, said, &seen, shown),
+            finding,
             explains: vec![],
         })
     }
@@ -192,7 +204,7 @@ impl<'a> Scope<'a> {
                 FixKind::Config,
                 "Remove it here. Add it back in the project that needs it.",
             );
-            for server in addons::servers(self.env, self.root, harness) {
+            for server in addons::servers(self.setting.env, self.root, harness) {
                 let Some((idle, recorded)) = self.idle(&server, harness)? else {
                     continue;
                 };
@@ -242,7 +254,7 @@ impl<'a> Scope<'a> {
         }
         let dir = match self.root {
             Some(root) => root.join(".claude"),
-            None => addons::claude_dir(self.env),
+            None => addons::claude_dir(self.setting.env),
         };
         let mut names = vec![];
         let mut subagents = vec![];
@@ -407,7 +419,8 @@ impl<'a> Scope<'a> {
         };
         let subject = format!("{} {}", file.name, section.heading);
         let seen = self.loading(&file.harnesses, saved);
-        self.setup_finding(RuleId::Sprawl, &subject, said, seen, "loaded")
+        let found = self.setup_finding(RuleId::Sprawl, &subject, said, seen, "loaded")?;
+        Some(found.lines(&file.name, (section.first..).zip(&section.lines)))
     }
 
     fn duplicates(&self, files: &[AgentFile]) -> Vec<SetupFinding> {
@@ -448,13 +461,10 @@ impl<'a> Scope<'a> {
                 };
                 let subject = format!("{} {}", keep.name, cut.name);
                 let seen = self.loading(&both, tokens);
-                out.extend(self.setup_finding(
-                    RuleId::Duplicate,
-                    &subject,
-                    said,
-                    seen,
-                    "loaded twice",
-                ));
+                let found =
+                    self.setup_finding(RuleId::Duplicate, &subject, said, seen, "loaded twice");
+                let lines = lines.iter().map(|(n, line)| (*n, line));
+                out.extend(found.map(|f| f.lines(&cut.name, lines)));
             }
         }
         out
@@ -486,7 +496,8 @@ impl<'a> Scope<'a> {
             fix: remove(fix, &file.name, &lines).loads(-(tokens as i64)),
         };
         let seen = self.loading(&file.harnesses, tokens);
-        self.setup_finding(RuleId::CachedLookup, &file.name, said, seen, "loaded")
+        let found = self.setup_finding(RuleId::CachedLookup, &file.name, said, seen, "loaded")?;
+        Some(found.lines(&file.name, lines.iter().map(|(n, line)| (*n, line))))
     }
 
     fn stale_lines(
@@ -543,7 +554,8 @@ impl<'a> Scope<'a> {
         };
         let tokens = lines.iter().map(setup::StaleLine::tokens).sum();
         let seen = self.loading(&file.harnesses, tokens);
-        self.setup_finding(RuleId::StaleLine, name, said, seen, "loaded")
+        let found = self.setup_finding(RuleId::StaleLine, name, said, seen, "loaded")?;
+        Some(found.lines(name, lines.iter().map(|l| (l.number, &l.text))))
     }
 
     fn bare_prohibition(&self, file: &AgentFile) -> Option<SetupFinding> {
@@ -620,15 +632,16 @@ impl<'a> Scope<'a> {
             }
             let opened = self.holders(Fact::Touched(&doc))?;
             let hashes: HashSet<i64> = folders.iter().map(|f| folder_hash(f)).collect();
-            let mut seen = vec![];
+            let (mut seen, mut hits) = (vec![], vec![]);
             for row in self.rows {
                 if opened.contains(&(row.harness, row.root.as_str())) {
                     continue;
                 }
-                let weights = self.prices.weights(main_model(row));
+                let weights = self.setting.prices.weights(main_model(row));
                 for hit in &row.hits {
                     if hit.rule == RuleId::LongSearch && hashes.contains(&hit.subject) {
                         seen.push(self.seen(row, weigh(&hit.waste, &weights), hit.ms));
+                        hits.push((row.id, hit.subject));
                     }
                 }
             }
@@ -652,9 +665,13 @@ impl<'a> Scope<'a> {
                 .line(Some(&file.name), "Where things are", line),
             };
             let found = self.setup_finding(RuleId::UnreadPointer, &doc, said, seen, "not opened");
-            out.extend(found.map(|f| SetupFinding {
-                explains: folders.into_iter().collect(),
-                ..f
+            out.extend(found.map(|mut f| {
+                f.finding.claim = Claim {
+                    hits,
+                    ..Claim::default()
+                };
+                f.explains = folders.into_iter().collect();
+                f
             }));
         }
         Ok(out)
@@ -814,14 +831,18 @@ impl<'a> Scope<'a> {
     pub(super) fn repeated_reads(&self) -> Result<Option<SetupFinding>> {
         let mut seen = vec![];
         for row in self.rows {
-            let Some(tokens) = reads_again(self.repeated, row.id) else {
+            let Some(tokens) = reads_again(self.setting.repeated, row.id) else {
                 continue;
             };
             let waste = Waste {
                 entered: tokens,
                 ..Waste::default()
             };
-            seen.push(self.seen(row, weigh(&waste, &self.prices.weights(main_model(row))), 0));
+            seen.push(self.seen(
+                row,
+                weigh(&waste, &self.setting.prices.weights(main_model(row))),
+                0,
+            ));
         }
         if seen.is_empty() || !self.enough(RuleId::CostlySubagent, &seen) {
             return Ok(None);
@@ -830,7 +851,7 @@ impl<'a> Scope<'a> {
             .iter()
             .take(EVIDENCE)
             .map(|s| {
-                let n = self.repeated[&s.row.id].0;
+                let n = self.setting.repeated[&s.row.id].0;
                 evidence(s.row, None, format!("{n} files read twice"))
             })
             .collect();
@@ -847,8 +868,10 @@ impl<'a> Scope<'a> {
                 line,
             ),
         };
+        let mut finding = self.finding(RuleId::CostlySubagent, REPEATED_READS, said, &seen, shown);
+        finding.claim.read_again = seen.iter().map(|s| (s.row.id, s.weighted)).collect();
         Ok(Some(SetupFinding {
-            finding: self.finding(RuleId::CostlySubagent, REPEATED_READS, said, &seen, shown),
+            finding,
             explains: vec![],
         }))
     }

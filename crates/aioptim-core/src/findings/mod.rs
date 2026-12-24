@@ -26,6 +26,7 @@ mod retro;
 mod sessions;
 mod setup_rules;
 mod spend;
+mod total;
 
 use describe::{describe, fix, stronger};
 pub use measure::{AppliedFix, FixResult};
@@ -35,6 +36,7 @@ pub(crate) use sessions::sessions;
 pub use sessions::{Activity, SessionReport};
 pub(crate) use spend::spend;
 pub use spend::{HarnessSpend, ProjectSpend, Spend};
+use total::Claim;
 
 /// Which sessions to look at.
 #[derive(Debug, Clone, Default)]
@@ -53,6 +55,8 @@ pub struct Filter {
 pub struct Report {
     /// Projects with sessions in the window, the one with the most to save first.
     pub projects: Vec<ProjectReport>,
+    /// What all open findings save together: each token and each second counts once.
+    pub saving: Saving,
     /// What to change in the user's own setup, which every project shares. Its `path` is empty
     /// and its totals are those of all projects. `None` when only one project was asked for, or
     /// when there is no session.
@@ -79,6 +83,8 @@ pub struct ProjectReport {
     /// At API prices; `None` when unknown or paid by subscription.
     pub usd: Option<f64>,
     pub active_ms: u64,
+    /// What the open findings save together: each token and each second counts once.
+    pub saving: Saving,
     pub findings: Vec<Finding>,
 }
 
@@ -136,6 +142,9 @@ pub struct Finding {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied: Option<AppliedFix>,
     pub evidence: Vec<Evidence>,
+    /// What `saving` adds up, so that totals count nothing twice.
+    #[serde(skip)]
+    pub(crate) claim: Claim,
 }
 
 impl Finding {
@@ -218,6 +227,14 @@ struct Setting<'a> {
 }
 
 impl<'a> Setting<'a> {
+    /// The share of a session that the cheaper model of the same maker would have saved; `None`
+    /// when its model isn't costly.
+    fn cheaper(&self, model: &str) -> Option<f64> {
+        let (_, cheaper) = self.prices.cheaper(model)?;
+        let own = self.prices.get(model)?;
+        Some(1.0 - cheaper.input / own.input)
+    }
+
     fn scope(
         &'a self,
         path: &'a str,
@@ -226,12 +243,7 @@ impl<'a> Setting<'a> {
         min_sessions: u32,
     ) -> Scope<'a> {
         Scope {
-            repeated: self.repeated,
-            applied: &self.applied,
-            env: self.env,
-            db: self.db,
-            config: self.config,
-            prices: self.prices,
+            setting: self,
             min_sessions,
             path,
             root: Some(Path::new(path)).filter(|p| !path.is_empty() && p.is_dir()),
@@ -244,13 +256,7 @@ impl<'a> Setting<'a> {
 
 /// A project, or all of them for the user's own setup, with what the rules need to know.
 struct Scope<'a> {
-    /// See `Setting`.
-    repeated: &'a HashMap<i64, (u64, u64)>,
-    applied: &'a HashMap<String, AppliedFix>,
-    env: &'a Env,
-    db: &'a Db,
-    config: &'a Config,
-    prices: &'a Prices,
+    setting: &'a Setting<'a>,
     min_sessions: u32,
     /// Empty for the user's own setup.
     path: &'a str,
@@ -335,20 +341,25 @@ pub(crate) fn report(
         out.push(scope(path, rows, false).report(&shared, &mut reader)?);
     }
     reader.read.clear();
-    let global = match filter.project {
+    let mut global = match filter.project {
         None if !rows.is_empty() => Some(scope("", &rows, true).report(&shared, &mut reader)?),
         _ => None,
     };
-    let saved = |p: &ProjectReport| {
+    let by_saving = |a: &ProjectReport, b: &ProjectReport| b.saving.tokens.cmp(&a.saving.tokens);
+    out.sort_by(|a, b| by_saving(a, b).then_with(|| a.path.cmp(&b.path)));
+    let all = out.iter().chain(&global).flat_map(|p| &p.findings);
+    let open = all.filter(|f| f.is_open()).map(|f| &f.claim);
+    let totals = Totals::of(&rows, config, prices);
+    let saving = total::total(&setting, &rows, &totals, open);
+    // Only the totals need them.
+    for p in out.iter_mut().chain(&mut global) {
         p.findings
-            .iter()
-            .filter(|f| f.is_open())
-            .filter_map(|f| f.saving.tokens)
-            .sum::<u64>()
-    };
-    out.sort_by(|a, b| saved(b).cmp(&saved(a)).then_with(|| a.path.cmp(&b.path)));
+            .iter_mut()
+            .for_each(|f| f.claim = Claim::default());
+    }
     Ok(Report {
         projects: out,
+        saving,
         global,
     })
 }
@@ -427,7 +438,7 @@ impl<'a> Scope<'a> {
         if !self.global {
             findings.extend(self.repeated_reads()?);
         }
-        let mut groups = self.groups(shared);
+        let (mut groups, folded) = self.groups(shared);
         // The doc that would have ended a search says more than the search.
         for f in &findings {
             for folder in &f.explains {
@@ -457,10 +468,15 @@ impl<'a> Scope<'a> {
                 possible,
                 fix,
             };
-            found.push(self.finding(rule, &hit.subject, said, &seen, evidence));
+            let mut finding = self.finding(rule, &hit.subject, said, &seen, evidence);
+            let same = folded.get(&subject).into_iter().flatten().chain([&subject]);
+            finding.claim.hits = same
+                .flat_map(|subject| seen.iter().map(|s| (s.row.id, *subject)))
+                .collect();
+            found.push(finding);
         }
         self.add_retro(&mut found, reader)?;
-        found.retain(|f| !self.config.ignored.contains(&f.id));
+        found.retain(|f| !self.setting.config.ignored.contains(&f.id));
         found.retain_mut(|f| self.pays(f));
         for f in &mut found {
             f.impact = impact(&f.saving);
@@ -479,7 +495,10 @@ impl<'a> Scope<'a> {
                 .then_with(|| b.sessions.cmp(&a.sessions))
                 .then_with(|| a.id.cmp(&b.id))
         });
+        let open = found.iter().filter(|f| f.is_open()).map(|f| &f.claim);
+        let saving = total::total(self.setting, self.rows, &self.totals, open);
         Ok(ProjectReport {
+            saving,
             path: self.path.to_owned(),
             harnesses: harnesses(self.rows.iter().copied()),
             sessions: self
@@ -498,12 +517,13 @@ impl<'a> Scope<'a> {
         })
     }
 
-    /// The hits of the sessions, by rule and subject, that are enough for a finding.
-    fn groups(&self, shared: &HashSet<i64>) -> Groups<'a> {
+    /// The hits of the sessions, by rule and subject, that are enough for a finding, and the
+    /// subjects that were folded into another one.
+    fn groups(&self, shared: &HashSet<i64>) -> (Groups<'a>, HashMap<i64, Vec<i64>>) {
         let mut groups: Groups = BTreeMap::new();
         for row in self.rows {
             let model = main_model(row);
-            let weights = self.prices.weights(model);
+            let weights = self.setting.prices.weights(model);
             for hit in &row.hits {
                 let across = hit.rule.spans_projects() && shared.contains(&hit.subject);
                 if self.global != across {
@@ -525,23 +545,22 @@ impl<'a> Scope<'a> {
             }
         }
         groups.retain(|(rule, _), seen| self.enough(*rule, seen));
-        fold(&mut groups);
+        let folded = fold(&mut groups);
         for seen in groups.values_mut() {
             costliest_first(seen);
         }
-        groups
+        (groups, folded)
     }
 
     /// What a cheaper model would have saved in a session; `None` when its model isn't costly.
     fn oversized(&self, model: &str, row: &SessionRow) -> Option<f64> {
-        let (_, cheaper) = self.prices.cheaper(model)?;
-        let own = self.prices.get(model)?;
+        let cheaper = self.setting.cheaper(model)?;
         let total: f64 = row
             .usage
             .iter()
-            .map(|(m, _, u)| self.prices.weights(m).weigh(u))
+            .map(|(m, _, u)| self.setting.prices.weights(m).weigh(u))
             .sum();
-        Some(total * (1.0 - cheaper.input / own.input))
+        Some(total * cheaper)
     }
 
     /// `weighted` is `None` when the session doesn't record what it takes to know it.
@@ -551,7 +570,15 @@ impl<'a> Scope<'a> {
             row,
             known: weighted.is_some(),
             weighted: weighted.unwrap_or(0.0),
-            usd: weighted.and_then(|w| dollars(row, main_model(row), w, self.config, self.prices)),
+            usd: weighted.and_then(|w| {
+                dollars(
+                    row,
+                    main_model(row),
+                    w,
+                    self.setting.config,
+                    self.setting.prices,
+                )
+            }),
             ms,
         }
     }
@@ -575,7 +602,7 @@ impl<'a> Scope<'a> {
         evidence: Vec<Evidence>,
     ) -> Finding {
         let id = short_id(finding_hash(self.path, rule, subject));
-        let applied = self.applied.get(&id).cloned();
+        let applied = self.setting.applied.get(&id).cloned();
         // A line that didn't help isn't written again.
         let next = applied
             .as_ref()
@@ -603,6 +630,7 @@ impl<'a> Scope<'a> {
             impact: Impact::Unknown,
             saving: saving(seen, &self.totals),
             evidence,
+            claim: Claim::default(),
         }
     }
 
@@ -623,6 +651,7 @@ impl<'a> Scope<'a> {
             return true; // its worth isn't in tokens
         }
         let left = (saved as f64 - cost).max(0.0);
+        f.claim.cost = saved as f64 - left;
         f.saving.tokens = Some(left as u64);
         f.saving.usd = f.saving.usd.map(|usd| usd * left / saved as f64);
         f.saving.token_share = f.saving.token_share.map(|s| s * left / saved as f64);
@@ -638,7 +667,7 @@ impl<'a> Scope<'a> {
             carried: tokens * calls.saturating_sub(1),
             rewritten: 0,
         };
-        (calls > 0).then(|| weigh(&waste, &self.prices.weights(main_model(row))))
+        (calls > 0).then(|| weigh(&waste, &self.setting.prices.weights(main_model(row))))
     }
 
     /// One new line in the project's agent file. When that is an `AGENTS.md` that Claude Code
@@ -667,7 +696,7 @@ impl<'a> Scope<'a> {
 
     /// The sessions that hold a fact, by the session the user started.
     fn holders(&self, fact: Fact) -> Result<HashSet<(HarnessId, &'a str)>> {
-        let ids = self.db.holders(fact)?;
+        let ids = self.setting.db.holders(fact)?;
         Ok(self
             .rows
             .iter()
@@ -686,8 +715,10 @@ fn costliest_first(seen: &mut [Seen]) {
 }
 
 /// A correction or a pasted block has many subjects. Those that no other session shares say the
-/// same thing again, so they are folded into the one that most sessions share.
-fn fold(groups: &mut Groups) {
+/// same thing again, so they are folded into the one that most sessions share. Returns them by the
+/// subject they went into.
+fn fold(groups: &mut Groups) -> HashMap<i64, Vec<i64>> {
+    let mut folded: HashMap<i64, Vec<i64>> = HashMap::new();
     let sessions = |seen: &[Seen]| -> BTreeSet<String> {
         seen.iter()
             .map(|s| format!("{} {}", s.row.harness.code(), s.row.root))
@@ -706,6 +737,7 @@ fn fold(groups: &mut Groups) {
                 kept.push((roots, key));
                 continue;
             };
+            folded.entry(into.1).or_default().push(key.1);
             let more = groups.remove(&key).unwrap_or_default();
             let Some(all) = groups.get_mut(into) else {
                 continue;
@@ -720,6 +752,7 @@ fn fold(groups: &mut Groups) {
             }
         }
     }
+    folded
 }
 
 /// The model that did most of a session's work.

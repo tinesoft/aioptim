@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::model::{Event, ToolKind};
 
 const MIN_CONTEXT: u64 = 150_000;
@@ -62,20 +62,19 @@ fn in_one_context(t: &Timeline, start: usize, end: usize) -> Option<Hit> {
                 {
                     continue;
                 }
-                let calls = t.events[i..end]
-                    .iter()
-                    .filter(|e| matches!(e, Event::Call(_)))
-                    .count();
+                // A new session would still load what the first call did.
+                let old = context - first.unwrap_or(0).min(context);
+                let calls: Vec<_> = (i..end)
+                    .filter(|i| matches!(t.events[*i], Event::Call(_)))
+                    .map(|i| (i, old))
+                    .collect();
+                let count = calls.len();
                 return Some(Hit {
-                    waste: Waste {
-                        // A new session would still load what the first call did.
-                        carried: (context - first.unwrap_or(0).min(context)) * calls as u64,
-                        ..Waste::default()
-                    },
+                    context: calls,
                     ..Hit::new(
                         RuleId::Marathon,
                         SUBJECT,
-                        calls,
+                        count,
                         format!("{}k context", context / 1000),
                     )
                 });

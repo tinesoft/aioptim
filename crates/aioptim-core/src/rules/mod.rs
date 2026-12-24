@@ -2,7 +2,8 @@
 //!
 //! Each rule returns hits: what was wasted, on what, how often. Hits of the same rule on the
 //! same subject in several sessions make a finding. A tool call belongs to one hit at most, in
-//! the order the rules run, so totals never count it twice (ADR 0003).
+//! the order the rules run. What two hits still share is an `Overlap`, so that totals count it
+//! once (ADR 0003).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -23,12 +24,15 @@ mod empty_search;
 mod late_check;
 mod long_search;
 mod marathon;
+mod overlap;
 mod re_read;
 mod retry_loop;
 mod serial_calls;
 mod simple_session;
 mod slow_command;
 mod whole_read;
+
+pub(crate) use overlap::Overlap;
 
 /// The group a rule belongs to, as the fixes screen filters them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -267,6 +271,10 @@ pub(crate) struct Hit {
     /// How often it happened in the session.
     pub count: u64,
     pub waste: Waste,
+    /// The part of `waste` that is text in the context: the event it came with, and its tokens.
+    text: Vec<(usize, u64)>,
+    /// The part of `waste` that is context sent with a call: the call's event, and the tokens.
+    context: Vec<(usize, u64)>,
     pub ms: u64,
     /// What happened, in a few words: `read 7×`.
     pub label: String,
@@ -283,6 +291,8 @@ impl Hit {
             subject: subject.into(),
             count: count as u64,
             waste: Waste::default(),
+            text: vec![],
+            context: vec![],
             ms: 0,
             label,
             shared: false,
@@ -296,6 +306,8 @@ pub(crate) struct Timeline<'a> {
     pub events: &'a [Event],
     /// For each event, how many calls follow it before the context is replaced.
     calls_after: Vec<u64>,
+    /// For each event, how many calls are before it.
+    calls_before: Vec<usize>,
     /// The shell lines, by the position of their tool.
     lines: HashMap<usize, command::Line>,
     /// The files each tool names, relative to the project; those outside it are left out.
@@ -329,6 +341,14 @@ impl<'a> Timeline<'a> {
                 _ => {}
             }
         }
+        let calls_before = events
+            .iter()
+            .scan(0, |calls, event| {
+                let before = *calls;
+                *calls += usize::from(matches!(event, Event::Call(_)));
+                Some(before)
+            })
+            .collect();
         let root = session.project.as_deref();
         let mut lines = HashMap::new();
         let mut touched = HashMap::new();
@@ -352,6 +372,7 @@ impl<'a> Timeline<'a> {
         Timeline {
             events,
             calls_after,
+            calls_before,
             lines,
             touched,
         }
@@ -386,9 +407,8 @@ impl<'a> Timeline<'a> {
         })
     }
 
-    /// What `tokens` that entered the context at event `i` cost: once when the next call sent
-    /// them, then a cache read on every call after it.
-    pub fn waste(&self, i: usize, tokens: u64) -> Waste {
+    /// How many calls sent what entered the context at event `i`.
+    fn sent(&self, i: usize) -> u64 {
         let mut calls = self.calls_after[i];
         let pruned = match &self.events[i] {
             Event::Tool(tool) => tool.pruned,
@@ -399,7 +419,13 @@ impl<'a> Timeline<'a> {
             let sent = |e: &&Event| matches!(e, Event::Call(c) if c.ts.is_none_or(|ts| ts < at));
             calls = calls.min(self.events[i..].iter().filter(sent).count() as u64);
         }
-        match calls {
+        calls
+    }
+
+    /// What `tokens` that entered the context at event `i` cost: once when the next call sent
+    /// them, then a cache read on every call after it.
+    fn waste(&self, i: usize, tokens: u64) -> Waste {
+        match self.sent(i) {
             0 => Waste::default(),
             n => Waste {
                 entered: tokens,
@@ -414,6 +440,7 @@ impl<'a> Timeline<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct Found {
     pub hits: Vec<Hit>,
+    pub overlaps: Vec<Overlap>,
     pub facts: BTreeSet<i64>,
     /// Files read whole, and their tokens.
     pub reads: BTreeMap<i64, u64>,
@@ -422,8 +449,10 @@ pub(crate) struct Found {
 impl Found {
     pub fn read(session: &Session) -> Found {
         let timeline = Timeline::new(session);
+        let hits = hits(session, &timeline);
         Found {
-            hits: hits(session, &timeline),
+            overlaps: overlap::of(&timeline, &hits),
+            hits,
             facts: facts::of(session, &timeline),
             reads: facts::whole_reads(&timeline),
         }
@@ -447,7 +476,8 @@ fn hits(session: &Session, timeline: &Timeline) -> Vec<Hit> {
     hits.extend(edit_revert::detect(timeline, &mut taken));
     hits.extend(empty_search::detect(timeline, &mut taken));
     hits.extend(long_search::detect(timeline, &mut taken));
-    // These count calls to the model or the user's words, not what a tool returned.
+    // These count calls to the model or the user's words, not what a tool returned. `overlap`
+    // works out what they share with the ones above.
     hits.extend(serial_calls::detect(timeline));
     hits.extend(cache_break::detect(timeline));
     hits.extend(marathon::detect(timeline));
@@ -455,5 +485,11 @@ fn hits(session: &Session, timeline: &Timeline) -> Vec<Hit> {
     hits.extend(costly_subagent::detect(session, timeline));
     hits.extend(simple_session::detect(session));
     hits.extend(corrections::detect(timeline));
+    for hit in &mut hits {
+        for &(i, tokens) in &hit.text {
+            hit.waste.add(timeline.waste(i, tokens));
+        }
+        hit.waste.carried += hit.context.iter().map(|(_, tokens)| tokens).sum::<u64>();
+    }
     hits
 }

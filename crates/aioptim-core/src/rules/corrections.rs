@@ -47,7 +47,7 @@ pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
                 }
                 for (subject, first, tokens) in pasted(text) {
                     blocks.entry(subject.clone()).or_insert_with(|| Hit {
-                        waste: t.waste(i, tokens),
+                        text: vec![(i, tokens)],
                         detail: Some(first),
                         ..Hit::new(RuleId::RepeatedContext, subject, 1, "pasted".to_owned())
                     });

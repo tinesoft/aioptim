@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::command;
 use crate::model::{Outcome, ToolKind};
 
@@ -32,7 +32,7 @@ fn blamed(log: &str) -> Option<&'static str> {
 }
 
 pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
-    let mut found: BTreeMap<String, (usize, Waste, u64)> = BTreeMap::new();
+    let mut found: BTreeMap<String, (usize, Vec<_>, u64)> = BTreeMap::new();
     let mut committed = false;
     for (i, tool) in t.tools() {
         if tool.kind == ToolKind::Edit || !tool.changed.is_empty() {
@@ -49,10 +49,10 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
                 line.names.iter().find(|n| command::is_check(n)).cloned()
             };
             if let Some(check) = check {
-                let (count, waste, ms) = found.entry(check).or_default();
+                let (count, text, ms) = found.entry(check).or_default();
                 *count += 1;
                 if taken.insert(i) {
-                    waste.add(t.waste(i, tool.output_tokens));
+                    text.push((i, tool.output_tokens));
                     *ms += tool.duration_ms();
                 }
                 // The same error seen again is not another one.
@@ -65,8 +65,8 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
     }
     found
         .into_iter()
-        .map(|(check, (count, waste, ms))| Hit {
-            waste,
+        .map(|(check, (count, text, ms))| Hit {
+            text,
             ms,
             ..Hit::new(
                 RuleId::LateCheck,

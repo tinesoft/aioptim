@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::model::{LineRange, Outcome, ToolKind};
 
 const MAX_LINES: u64 = 1_500;
@@ -11,7 +11,7 @@ const MAX_LINES: u64 = 1_500;
 const KEEP: u64 = 1_000;
 
 pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
-    let mut found: BTreeMap<&str, (usize, u64, Waste)> = BTreeMap::new();
+    let mut found: BTreeMap<&str, (usize, u64, Vec<_>)> = BTreeMap::new();
     for (i, tool) in t.tools() {
         let (ToolKind::Read, Outcome::Ok, Some(total)) =
             (tool.kind, tool.outcome, tool.total_lines)
@@ -28,15 +28,15 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
         if read <= MAX_LINES || tool.output_tokens <= KEEP || !taken.insert(i) {
             continue;
         }
-        let (count, lines, waste) = found.entry(file).or_default();
+        let (count, lines, text) = found.entry(file).or_default();
         *count += 1;
         *lines = (*lines).max(total);
-        waste.add(t.waste(i, tool.output_tokens - KEEP));
+        text.push((i, tool.output_tokens - KEEP));
     }
     found
         .into_iter()
-        .map(|(file, (count, lines, waste))| Hit {
-            waste,
+        .map(|(file, (count, lines, text))| Hit {
+            text,
             ..Hit::new(RuleId::WholeRead, file, count, format!("{lines} lines"))
         })
         .collect()

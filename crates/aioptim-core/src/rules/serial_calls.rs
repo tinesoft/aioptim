@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::command::Look;
 use crate::model::{Event, Outcome, ToolKind};
 
@@ -29,7 +29,7 @@ fn reads<'a>(t: &'a Timeline, i: usize) -> Option<&'a [String]> {
 
 pub(super) fn detect(t: &Timeline) -> Option<Hit> {
     let (mut calls, mut longest) = (0, 0);
-    let mut waste = Waste::default();
+    let mut context = vec![];
     let mut run: Vec<usize> = vec![];
     let mut files: HashSet<&str> = HashSet::new();
     let mut finish = |run: &mut Vec<usize>| {
@@ -38,8 +38,8 @@ pub(super) fn detect(t: &Timeline) -> Option<Hit> {
             calls += run.len() - 1;
             // One response could have asked for all of them.
             for &i in &run[1..] {
-                if let Some((_, call, _)) = t.asked_by(i) {
-                    waste.carried += call.usage.map_or(0, |u| u.context());
+                if let Some((at, call, _)) = t.asked_by(i) {
+                    context.push((at, call.usage.map_or(0, |u| u.context())));
                 }
             }
         }
@@ -71,7 +71,7 @@ pub(super) fn detect(t: &Timeline) -> Option<Hit> {
     }
     finish(&mut run);
     (calls > 0).then(|| Hit {
-        waste,
+        context,
         ..Hit::new(
             RuleId::SerialCalls,
             SUBJECT,

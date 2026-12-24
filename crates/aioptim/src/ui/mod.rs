@@ -235,7 +235,7 @@ fn strip(c: &mut Canvas, app: &App) {
     let said = match (&app.report, &app.failed) {
         (None, Some(why)) => Some((format!("Can't read the database: {why}"), p.bad)),
         (None, None) => Some(("Working out what to change…".to_owned(), p.dim)),
-        (Some(r), _) if r.global.is_none() => {
+        (Some(r), _) if r.projects.is_empty() => {
             let text = format!("No sessions {window}. Sources (S) shows what aioptim can read.");
             Some((text, p.dim))
         }
@@ -245,32 +245,20 @@ fn strip(c: &mut Canvas, app: &App) {
         c.text(6, 3, &clip(&text, cols - 14), fg, panel, false);
         return;
     }
-    let Some(all) = app.report.as_ref().and_then(|r| r.global.as_ref()) else {
+    let Some(saving) = app.report.as_ref().map(|r| r.saving) else {
         return;
     };
-    let (mut tokens, mut ms, mut usd, mut open) = (0, 0, None, 0);
-    for f in app.open_findings() {
-        open += 1;
-        tokens += f.saving.tokens.unwrap_or(0);
-        ms += f.saving.ms;
-        if let Some(more) = f.saving.usd {
-            *usd.get_or_insert(0.0) += more;
-        }
-    }
-    let share = match all.tokens {
-        Some(all) if all > 0 => tokens as f64 / all as f64,
-        _ => 0.0,
-    };
+    let share = saving.token_share.unwrap_or(0.0);
     let mut parts = vec![];
     if share > 0.0 {
         // It says "up to", so less than one is one.
-        parts.push(format!("{} fewer tokens", percent(share.clamp(0.01, 1.0))));
+        parts.push(format!("{} fewer tokens", percent(share.max(0.01))));
     }
-    if ms > 0 {
-        parts.push(format!("{} less waiting", time(ms.min(all.active_ms))));
+    if saving.ms > 0 {
+        parts.push(format!("{} less waiting", time(saving.ms)));
     }
     if parts.is_empty() {
-        let text = match open {
+        let text = match app.open_findings().count() {
             0 => format!("Nothing to fix {window}"),
             _ => "No estimate for what is left to fix".to_owned(),
         };
@@ -286,7 +274,7 @@ fn strip(c: &mut Canvas, app: &App) {
     }
     let rest = format!(" {window}, if you apply every fix");
     x += c.text(x, 3, &rest, p.dim, panel, false);
-    let right = match (app.dollars, usd) {
+    let right = match (app.dollars, saving.usd) {
         (false, _) => "dollars hidden · $ shows them".to_owned(),
         (true, Some(usd)) if usd >= 0.005 => format!("about {} at API prices", dollars(usd)),
         // Nothing to speak of, paid by subscription, or no known price.

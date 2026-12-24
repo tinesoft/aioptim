@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::command;
 use crate::model::ToolKind;
 
@@ -38,19 +38,15 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
         let total: u64 = at.iter().map(|(_, ms)| ms).sum();
         // One full run is still needed.
         let longest = at.iter().map(|(_, ms)| *ms).max().unwrap_or(0);
+        let label = format!(
+            "ran {}×, {}s each",
+            at.len(),
+            total / at.len() as u64 / 1000
+        );
         hits.push(Hit {
             shared: true,
-            rule: RuleId::SlowCommand,
-            subject,
-            count: at.len() as u64,
-            waste: Waste::default(),
             ms: total - longest,
-            label: format!(
-                "ran {}×, {}s each",
-                at.len(),
-                total / at.len() as u64 / 1000
-            ),
-            detail: None,
+            ..Hit::new(RuleId::SlowCommand, subject, at.len(), label)
         });
     }
     hits

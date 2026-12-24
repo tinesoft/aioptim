@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::command;
 use crate::model::{ToolCall, ToolKind};
 
@@ -21,7 +21,7 @@ fn subject(tool: &ToolCall) -> Option<(String, bool)> {
 }
 
 pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
-    let mut found: BTreeMap<String, (u64, u64, Waste, bool, bool)> = BTreeMap::new();
+    let mut found: BTreeMap<String, (usize, u64, Vec<_>, bool, bool)> = BTreeMap::new();
     for (i, tool) in t.tools() {
         if tool.output_tokens <= LIMIT || taken.contains(&i) {
             continue;
@@ -30,29 +30,28 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
             continue;
         };
         taken.insert(i);
-        let (count, largest, waste, shared, asked) = found.entry(subject).or_default();
+        let (count, largest, text, shared, asked) = found.entry(subject).or_default();
         *count += 1;
         *shared |= !alone;
         *asked |= matches!(tool.kind, ToolKind::Mcp | ToolKind::Other);
         *largest = (*largest).max(tool.output_tokens);
-        waste.add(t.waste(i, tool.output_tokens - KEEP));
+        text.push((i, tool.output_tokens - KEEP));
     }
     found
         .into_iter()
-        .map(|(subject, (count, largest, waste, shared, asked))| Hit {
-            shared,
-            rule: RuleId::BigOutput,
-            subject,
-            count,
-            waste,
-            ms: 0,
-            label: if count == 1 {
+        .map(|(subject, (count, largest, text, shared, asked))| {
+            let label = if count == 1 {
                 format!("{}k tokens", largest / 1000)
             } else {
                 format!("{count}×, up to {}k tokens", largest / 1000)
-            },
-            // Not a command: its output can't be sent to a file.
-            detail: asked.then(|| "tool".to_owned()),
+            };
+            Hit {
+                shared,
+                text,
+                // Not a command: its output can't be sent to a file.
+                detail: asked.then(|| "tool".to_owned()),
+                ..Hit::new(RuleId::BigOutput, subject, count, label)
+            }
         })
         .collect()
 }

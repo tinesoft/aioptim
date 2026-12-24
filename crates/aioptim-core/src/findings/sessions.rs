@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use super::total::together;
 use super::{
     by_project, clip, main_model, of_harnesses, short_id, weigh, Filter, Reader, Report, MAX_TITLE,
 };
@@ -64,26 +65,19 @@ struct Sum<'a> {
     calls: u64,
     tokens: Option<f64>,
     active_ms: u64,
-    /// By finding: weighted tokens and time.
+    /// What its findings wasted together: weighted tokens and time.
+    all_wasted: (f64, u64),
+    /// The same by finding.
     wasted: HashMap<String, (f64, u64)>,
 }
 
 impl Sum<'_> {
-    fn tokens_wasted(&self) -> f64 {
-        self.wasted.values().map(|(t, _)| t).sum()
-    }
-
-    fn ms_wasted(&self) -> u64 {
-        self.wasted.values().map(|(_, ms)| ms).sum()
-    }
-
     fn avoidable(&self) -> Option<f64> {
+        let (tokens, ms) = self.all_wasted;
         let share = match self.tokens {
-            Some(all) if all > 0.0 => self.tokens_wasted() / all,
+            Some(all) if all > 0.0 => tokens / all,
             // Waste that can't be counted isn't no waste.
-            _ if self.ms_wasted() > 0 && self.active_ms > 0 => {
-                self.ms_wasted() as f64 / self.active_ms as f64
-            }
+            _ if ms > 0 && self.active_ms > 0 => ms as f64 / self.active_ms as f64,
             _ => return None,
         };
         Some(share.min(1.0))
@@ -110,6 +104,10 @@ pub(crate) fn sessions(
             *sum.tokens.get_or_insert(0.0) += prices.weights(model).weigh(usage);
         }
         let weights = prices.weights(main_model(row));
+        let counts = |subject| shown.contains(short_id(subject).as_str());
+        let all = together(row, &weights, counts, 0.0);
+        sum.all_wasted.0 += all.weighted;
+        sum.all_wasted.1 += all.ms;
         for hit in &row.hits {
             let id = short_id(hit.subject);
             if shown.contains(id.as_str()) {
@@ -125,9 +123,11 @@ pub(crate) fn sessions(
         .collect();
     // By how much, not by share: a short session can be all waste and cost nothing.
     sums.sort_by(|((_, a_id), a), ((_, b_id), b)| {
-        b.tokens_wasted()
-            .total_cmp(&a.tokens_wasted())
-            .then_with(|| b.ms_wasted().cmp(&a.ms_wasted()))
+        let (a_wasted, b_wasted) = (a.all_wasted, b.all_wasted);
+        b_wasted
+            .0
+            .total_cmp(&a_wasted.0)
+            .then_with(|| b_wasted.1.cmp(&a_wasted.1))
             .then_with(|| a_id.cmp(b_id))
     });
     sums.truncate(limit);

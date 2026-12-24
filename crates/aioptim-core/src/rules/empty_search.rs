@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::long_search::changed;
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::command::Look;
 use crate::model::ToolKind;
 
@@ -26,20 +26,20 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
     if empty.len() < MIN_SEARCHES {
         return vec![];
     }
-    let (mut waste, mut ms) = (Waste::default(), 0);
+    let (mut context, mut ms) = (vec![], 0);
     for &i in &empty {
-        taken.insert(i);
+        let mine = taken.insert(i);
         // A result with nothing in it is small: the cost is one more call, with all its context.
-        if let Some((_, call, true)) = t.asked_by(i) {
-            waste.carried += call.usage.map_or(0, |u| u.context());
+        if let Some((at, call, true)) = t.asked_by(i) {
+            context.push((at, call.usage.map_or(0, |u| u.context())));
         }
-        if let crate::model::Event::Tool(tool) = &t.events[i] {
+        if let (true, crate::model::Event::Tool(tool)) = (mine, &t.events[i]) {
             ms += tool.duration_ms();
         }
     }
     let n = empty.len();
     vec![Hit {
-        waste,
+        context,
         ms,
         ..Hit::new(
             RuleId::EmptySearch,

@@ -55,11 +55,10 @@ fn projects(c: &mut Canvas, app: &App, b: Rect) {
         let name = clip(name, fixes - b.x - 7);
         c.text(b.x + 3, y, &name, fg, None, on);
         let open = project.findings.iter().filter(|f| f.is_open());
-        let n = open.clone().count().to_string();
+        let n = open.count().to_string();
         c.rt(fixes, y, &n, p.dim, None, false);
-        if let Some(all) = project.tokens {
-            let saved: u64 = open.filter_map(|f| f.saving.tokens).sum();
-            let share = (saved as f64 / all.max(1) as f64).min(1.0);
+        if project.tokens.is_some() {
+            let share = project.saving.token_share.unwrap_or(0.0);
             c.rt(save, y, &percent(share), p.fg, None, true);
         } else {
             c.rt(save, y, "no tokens", p.faint, None, false);

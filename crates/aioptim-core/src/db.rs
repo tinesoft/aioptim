@@ -11,11 +11,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::adapters::StoreFile;
 use crate::facts::Fact;
 use crate::model::{Event, HarnessId, Session, Usage};
-use crate::rules::{Found, RuleId, Waste};
+use crate::rules::{Found, Hit, RuleId, Waste};
 use crate::Result;
 
 /// Bump when an adapter or a rule reads a session differently: every store file is read again.
-const READER_VERSION: i64 = 9;
+const READER_VERSION: i64 = 10;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS files (
@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS hits (
     subject INTEGER NOT NULL, count INTEGER NOT NULL, entered INTEGER NOT NULL,
     carried INTEGER NOT NULL, rewritten INTEGER NOT NULL, ms INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS hits_session ON hits(session);
+CREATE TABLE IF NOT EXISTS overlaps (
+    session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, first INTEGER NOT NULL,
+    second INTEGER NOT NULL, third INTEGER, carried INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS overlaps_session ON overlaps(session);
 CREATE TABLE IF NOT EXISTS calls (
     id INTEGER PRIMARY KEY, session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS calls_session ON calls(session);
@@ -107,6 +111,8 @@ pub(crate) struct SessionRow {
     pub active_ms: u64,
     pub usage: Vec<(String, u64, Usage)>,
     pub hits: Vec<HitRow>,
+    /// The subjects of 2 or 3 of the hits, and the `Waste::carried` that each of them counts.
+    pub overlaps: Vec<([Option<i64>; 3], u64)>,
 }
 
 /// The tokens of one local day and model.
@@ -230,6 +236,7 @@ impl Db {
                 started: DateTime::from_timestamp_millis(r.get(8)?).unwrap_or_default(),
                 usage: vec![],
                 hits: vec![],
+                overlaps: vec![],
             });
         }
         let at: HashMap<i64, usize> = out.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
@@ -271,6 +278,16 @@ impl Db {
                     ms: r.get(6)?,
                     count: r.get(7)?,
                 });
+            }
+        }
+        let mut s = self
+            .conn
+            .prepare("SELECT session, first, second, third, carried FROM overlaps")?;
+        let mut rows = s.query([])?;
+        while let Some(r) = rows.next()? {
+            if let Some(&i) = at.get(&r.get::<_, i64>(0)?) {
+                let hits = [r.get(1)?, r.get(2)?, r.get(3)?];
+                out[i].overlaps.push((hits, r.get(4)?));
             }
         }
         Ok(out)
@@ -492,13 +509,21 @@ impl Writer<'_> {
         for (file, tokens) in &found.reads {
             insert.execute(params![id, file, tokens])?;
         }
+        let subject = |h: &Hit| finding_hash(project, h.rule, &h.subject);
+        let mut insert = self
+            .conn
+            .prepare_cached("INSERT INTO overlaps VALUES (?1, ?2, ?3, ?4, ?5)")?;
+        for o in &found.overlaps {
+            let hit = |n: usize| o.hits.get(n).map(|&at| subject(&found.hits[at]));
+            insert.execute(params![id, hit(0), hit(1), hit(2), o.carried])?;
+        }
         for h in &found.hits {
             self.conn.execute(
                 "INSERT INTO hits VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
                     h.rule.name(),
-                    finding_hash(project, h.rule, &h.subject),
+                    subject(h),
                     h.count,
                     h.waste.entered,
                     h.waste.carried,

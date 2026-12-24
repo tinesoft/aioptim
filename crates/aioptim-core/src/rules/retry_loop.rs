@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::{Hit, RuleId, Timeline, Waste};
+use super::{Hit, RuleId, Timeline};
 use crate::command;
 use crate::model::{Outcome, ToolKind};
 use crate::redact::redact;
@@ -19,7 +19,8 @@ type Runs = BTreeMap<(String, String), (String, Vec<usize>)>;
 #[derive(Default)]
 struct Found {
     failures: usize,
-    waste: Waste,
+    /// The results that said nothing new.
+    text: Vec<(usize, u64)>,
     ms: u64,
     error: String,
 }
@@ -41,7 +42,7 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
             for &i in &at[1..] {
                 if let crate::model::Event::Tool(tool) = &t.events[i] {
                     if taken.insert(i) {
-                        f.waste.add(t.waste(i, tool.output_tokens));
+                        f.text.push((i, tool.output_tokens));
                         f.ms += tool.duration_ms();
                     }
                 }
@@ -69,14 +70,15 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
     found
         .into_iter()
         .map(|(subject, f)| Hit {
-            shared: false,
-            rule: RuleId::RetryLoop,
-            subject,
-            count: f.failures as u64,
-            waste: f.waste,
+            text: f.text,
             ms: f.ms,
-            label: format!("failed {}×", f.failures),
             detail: Some(f.error),
+            ..Hit::new(
+                RuleId::RetryLoop,
+                subject,
+                f.failures,
+                format!("failed {}×", f.failures),
+            )
         })
         .collect()
 }
