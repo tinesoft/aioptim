@@ -6,7 +6,7 @@ See the [spec](../spec.md).
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] Codex rollouts, including `.jsonl.zst` and `archived_sessions`
 - [x] opencode databases, read from a snapshot copy
