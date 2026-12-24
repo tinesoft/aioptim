@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode, copilot-cli)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -632,6 +632,105 @@ export const HARNESSES = {
                             ...none,
                             ...sum,
                         });
+            }
+            return { responses, own: null };
+        },
+    },
+    'copilot-cli': {
+        // Only the current folder, not those of older versions.
+        files() {
+            const root = path.join(
+                process.env.COPILOT_HOME ?? path.join(homedir(), '.copilot'),
+                'session-state',
+            );
+            if (!existsSync(root)) return [];
+            return readdirSync(root)
+                .map((id) => path.join(root, id, 'events.jsonl'))
+                .filter((f) => existsSync(f));
+        },
+        session: (file) => path.basename(path.dirname(file)),
+        beside(file) {
+            const dir = path.dirname(file);
+            const number = (f) =>
+                Number(f.match(/^events\.(\d+)\.jsonl$/)?.[1]);
+            const archives = readdirSync(dir)
+                .filter((f) => number(f) >= 0)
+                .sort((a, b) => number(a) - number(b));
+            return ['workspace.yaml', ...archives].map((f) =>
+                path.join(dir, f),
+            );
+        },
+        read(text, file, about, ...archives) {
+            const responses = new Map();
+            const named = (name = '') =>
+                name.startsWith('claude-') ? name.replaceAll('.', '-') : name;
+            const tokens = (u) => {
+                const cache_read = u.cacheReadTokens ?? 0;
+                const cache_write = u.cacheWriteTokens ?? 0;
+                return {
+                    input: (u.inputTokens ?? 0) - cache_read - cache_write,
+                    output: u.outputTokens ?? 0,
+                    cache_read,
+                    cache_write,
+                };
+            };
+            const add = (id, more) =>
+                responses.set(id, {
+                    model: '',
+                    calls: 0,
+                    input: 0,
+                    output: 0,
+                    cache_read: 0,
+                    cache_write: 0,
+                    ...responses.get(id),
+                    ...more,
+                });
+            let model = '';
+            let recorded = false;
+            const last = {};
+            const lines = [...archives, text].join('\n').split('\n');
+            for (const [n, line] of lines.entries()) {
+                let event;
+                try {
+                    event = JSON.parse(line);
+                } catch {
+                    continue;
+                }
+                if (event.checkpoint && archives.length) continue;
+                const { type, data } = event;
+                model = data?.selectedModel ?? data?.newModel ?? model;
+                if (type === 'session.usage_record') {
+                    recorded = true;
+                    const u = data.usage;
+                    const same = data.apiCallIdFromUsageId;
+                    const id =
+                        u.apiCallId ??
+                        (same ? u.accounting.usageId : `line ${n}`);
+                    add(id, { model: named(u.model), ...tokens(u) });
+                } else if (type === 'assistant.message') {
+                    const id = data.apiCallId ?? data.messageId;
+                    const known = responses.get(id)?.model;
+                    add(id, {
+                        model: known || named(data.model ?? model),
+                        calls: 1,
+                    });
+                } else if (type === 'session.shutdown' && !recorded) {
+                    // Sums that go on after a resume, unless they are lower: then they began again.
+                    for (const [name, m] of Object.entries(data.modelMetrics)) {
+                        const old = last[name];
+                        const on =
+                            old && old.inputTokens <= m.usage.inputTokens;
+                        const [now, before] = [m.usage, on ? old : {}].map(
+                            tokens,
+                        );
+                        for (const f of Object.keys(now)) now[f] -= before[f];
+                        add(`line ${n} ${name}`, {
+                            model: named(name),
+                            ...now,
+                        });
+                        last[name] = m.usage;
+                    }
+                }
             }
             return { responses, own: null };
         },

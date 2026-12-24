@@ -541,3 +541,49 @@ test('copilot-vscode: changes are replayed, and a request has its sum', () => {
         [call, call, { ...call, calls: 0, input: 6, output: 2, cache_read: 4 }],
     );
 });
+
+test('copilot-cli: records count each call, and before them the sums at the end', () => {
+    const usage = (inputTokens, cacheReadTokens, outputTokens) => ({
+        inputTokens,
+        cacheReadTokens,
+        cacheWriteTokens: 0,
+        outputTokens,
+    });
+    const model = 'gpt-5.6';
+    const end = (sum) => ({
+        type: 'session.shutdown',
+        data: { modelMetrics: { [model]: { usage: sum } } },
+    });
+    const say = (apiCallId) => ({
+        type: 'assistant.message',
+        data: { apiCallId, model },
+    });
+    const events = [
+        say('a'),
+        say('a'),
+        end(usage(10, 4, 1)),
+        end(usage(30, 14, 3)),
+        {
+            type: 'session.usage_record',
+            data: { usage: { model, apiCallId: 'b', ...usage(7, 2, 5) } },
+        },
+        say('b'),
+        end(usage(37, 16, 8)),
+    ];
+    const { responses } = HARNESSES['copilot-cli'].read(
+        events.map((e) => JSON.stringify(e)).join('\n'),
+        'events.jsonl',
+    );
+    const row = (calls, input, output, cache_read) => ({
+        model,
+        calls,
+        input,
+        output,
+        cache_read,
+        cache_write: 0,
+    });
+    assert.deepEqual(
+        [...responses.values()],
+        [row(1, 0, 0, 0), row(0, 6, 1, 4), row(0, 10, 2, 10), row(1, 5, 5, 2)],
+    );
+});
