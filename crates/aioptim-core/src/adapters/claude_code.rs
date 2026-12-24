@@ -170,6 +170,9 @@ struct Transcript {
     calls: HashMap<String, usize>,
     /// `tool_use` id to its position in `events`.
     tools: HashMap<String, usize>,
+    /// `tool_use` id to when it really started, after any wait for permission. Often written
+    /// before the `tool_use` itself.
+    started: HashMap<String, DateTime<Utc>>,
     bad_lines: u32,
     first_bad: String,
 }
@@ -222,6 +225,16 @@ impl Transcript {
             }
             Some("system") if str_at(v, "subtype") == Some("compact_boundary") => {
                 self.compaction(ts)
+            }
+            Some("call-started") => {
+                if let (Some(id), Some(ts)) = (str_at(v, "toolUseId"), ts) {
+                    self.started.insert(id.to_owned(), ts);
+                    if let Some(Event::Tool(tool)) =
+                        self.tools.get(id).and_then(|&at| self.events.get_mut(at))
+                    {
+                        tool.started = Some(ts);
+                    }
+                }
             }
             Some("ai-title") => {
                 if let Some(t) = str_at(v, "aiTitle") {
@@ -327,11 +340,12 @@ impl Transcript {
             command: (kind == ToolKind::Shell)
                 .then(|| str_at(input, "command").map(str::to_owned))
                 .flatten(),
+            changed: vec![],
             background: input.get("run_in_background").and_then(Value::as_bool) == Some(true),
             output_tokens: 0,
             outcome: Outcome::Unknown,
             error: None,
-            started: ts,
+            started: self.started.get(id).copied().or(ts),
             ended: None,
         }));
     }
@@ -392,13 +406,25 @@ impl Transcript {
             .and_then(Value::as_bool)
             == Some(true);
         let failed = block.get("is_error").and_then(Value::as_bool) == Some(true);
-        tool.outcome = if interrupted || (failed && is_refusal(&text)) {
+        // A shell command that ran and failed says how it exited. Without that it was refused,
+        // blocked or malformed, and never ran.
+        let ran = tool.kind != ToolKind::Shell || text.starts_with("Exit code");
+        tool.outcome = if interrupted || (failed && (!ran || is_refusal(&text))) {
             Outcome::Rejected
         } else if failed {
             Outcome::Failed
         } else {
             Outcome::Ok
         };
+        // Files a shell command changed.
+        if let Some(diff) = result.and_then(|r| r.get("bashEditDiff")) {
+            tool.changed = ["changedFiles", "createdFiles", "deletedFiles"]
+                .iter()
+                .filter_map(|k| diff.get(k).and_then(Value::as_array))
+                .flatten()
+                .filter_map(|p| p.as_str().map(PathBuf::from))
+                .collect();
+        }
         // What was really read: a read without a range stops at the harness's own limit.
         let file = result.and_then(|r| r.get("file"));
         let number = |key: &str| file.and_then(|f| f.get(key)).and_then(Value::as_u64);
@@ -472,5 +498,8 @@ fn is_prompt(text: &str) -> bool {
 }
 
 fn is_refusal(text: &str) -> bool {
-    text.contains("The user doesn't want to") || text.contains("[Request interrupted")
+    text.contains("The user doesn't want to")
+        || text.contains("[Request interrupted")
+        || text.starts_with("Permission for this action was denied")
+        || text.starts_with("Claude requested permissions")
 }

@@ -1,5 +1,5 @@
 //! Shared helpers for tests that drive `aioptim-core` on a fake home.
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 pub mod transcript;
 
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use aioptim_core::{Aioptim, Env, Filter, Finding, ProjectReport, Report, RuleId};
 use chrono::Duration;
 use tempfile::TempDir;
-pub use transcript::{now, write, Transcript};
+pub use transcript::{now, output, write, Transcript};
 
 /// An empty machine: a home with one project folder, and an empty `AIOPTIM_HOME`.
 pub struct Machine {

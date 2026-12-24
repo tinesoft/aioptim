@@ -3,7 +3,7 @@
 mod common;
 
 use aioptim_core::{FixKind, Impact, LineChange, RuleId};
-use common::Machine;
+use common::{output, Machine};
 use serde_json::json;
 
 // ── re-read ──────────────────────────────────────────────────────────────────
@@ -56,6 +56,17 @@ fn reading_again_after_an_edit_or_a_compaction_is_fine() {
 }
 
 #[test]
+fn reading_again_after_a_shell_command_changed_the_file_is_fine() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.read("a.rs", 5000).read("a.rs", 5000);
+        t.bash_edit("sed -i s/a/b/ a.rs", "a.rs");
+        t.read("a.rs", 5000).calls(1);
+    });
+    assert!(m.findings(RuleId::ReRead).is_empty());
+}
+
+#[test]
 fn reading_different_parts_of_a_file_is_fine() {
     let m = Machine::new();
     m.twice(|t| {
@@ -65,7 +76,7 @@ fn reading_different_parts_of_a_file_is_fine() {
                 "Read",
                 json!({"file_path": path, "offset": offset, "limit": 100}),
                 1,
-                &"abcd".repeat(3000),
+                &output(3000),
                 false,
             );
         }
@@ -84,7 +95,7 @@ fn a_result_over_10k_tokens_is_a_finding() {
         t.bash(
             "cd load && BASE=x k6 run load/charges.js 2>&1 | tee log",
             5,
-            &"abcd".repeat(14_000),
+            &output(14_000),
         )
         .calls(1);
     });
@@ -100,7 +111,7 @@ fn a_result_over_10k_tokens_is_a_finding() {
 fn a_result_of_10k_tokens_is_not() {
     let m = Machine::new();
     m.twice(|t| {
-        t.bash("k6 run a.js", 5, &"abcd".repeat(10_000)).calls(1);
+        t.bash("k6 run a.js", 5, &output(10_000)).calls(1);
     });
     assert!(m.findings(RuleId::BigOutput).is_empty());
 }
@@ -109,7 +120,7 @@ fn a_result_of_10k_tokens_is_not() {
 fn an_output_the_model_never_saw_costs_nothing() {
     let m = Machine::new();
     m.twice(|t| {
-        t.bash("k6 run a.js", 5, &"abcd".repeat(20_000));
+        t.bash("k6 run a.js", 5, &output(20_000));
     });
     assert_eq!(m.finding(RuleId::BigOutput).saving.tokens, Some(0));
 }
@@ -165,6 +176,36 @@ fn failing_between_edits_is_a_fix_being_tried() {
 }
 
 #[test]
+fn failing_between_edits_made_by_a_shell_command_is_a_fix_being_tried() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for _ in 0..4 {
+            t.fail("cargo test", 1, "error: assertion failed")
+                .bash_edit("sed -i s/a/b/ a.rs", "a.rs");
+        }
+    });
+    assert!(m.findings(RuleId::RetryLoop).is_empty());
+}
+
+#[test]
+fn a_command_the_harness_blocked_did_not_fail() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for _ in 0..3 {
+            t.tool(
+                "Bash",
+                json!({"command": "git push"}),
+                1,
+                "This command requires approval: error-prone",
+                true,
+            );
+        }
+        t.calls(1);
+    });
+    assert!(m.findings(RuleId::RetryLoop).is_empty());
+}
+
+#[test]
 fn different_errors_and_refused_commands_are_not_a_loop() {
     let m = Machine::new();
     m.twice(|t| {
@@ -204,6 +245,33 @@ fn a_slow_command_run_three_times_is_a_finding() {
     // One full run, the longest, is still needed.
     assert_eq!(f.saving.ms, 2 * 170_000);
     assert!(f.possible.is_some());
+}
+
+#[test]
+fn waiting_for_permission_is_not_run_time() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for _ in 0..3 {
+            t.bash("make all", 100, "ok").waited(45);
+        }
+    });
+    assert!(m.findings(RuleId::SlowCommand).is_empty());
+}
+
+#[test]
+fn the_text_a_command_writes_is_not_a_command() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for _ in 0..3 {
+            t.bash(
+                "cd app && export X=1 <<'EOF'\nrm old.txt\nEOF\npnpm vitest run",
+                100,
+                "ok",
+            );
+        }
+    });
+    let f = m.finding(RuleId::SlowCommand);
+    assert_eq!(f.title, "Run less with `pnpm vitest`");
 }
 
 #[test]
