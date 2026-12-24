@@ -6,7 +6,7 @@ See the [spec](../spec.md).
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] One ticket per harness, split from this one
 - [ ] Each checked on a real session before it ships

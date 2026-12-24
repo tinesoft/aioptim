@@ -6,7 +6,7 @@ See the [spec](../spec.md) and `CONTRIBUTING.md`, "Adding a harness".
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] Adapter registered and tested on a made-up store
 - [x] Fields the store doesn't record stay empty, and the tier matches what it does record
