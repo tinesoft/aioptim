@@ -321,6 +321,7 @@ fn sources_list_every_harness() {
             "goose",
             "Factory Droid",
             "Cline",
+            "Continue",
             "Zed"
         ]
     );

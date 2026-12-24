@@ -218,3 +218,30 @@ No real store was available. Build the fixtures from a real run, not by hand:
 - Whether `cn ls` selection really reopens the chosen session (this is a reading of the code, not checked at runtime).
 - Whether files written by versions before the `sessionId` rename (`session_id`) still exist in
   the wild, and what their per-session shape was. The source keeps only the index filter.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 15, from the source at `5522c6f`. **Not checked on a real session.**
+
+- **Tokens.** Only the command line records them: `message.usage` on each response (`promptTokens`,
+  `completionTokens`, `promptTokensDetails.cachedTokens` and `.cacheWriteTokens`), and `usage`, the sum for
+  the session. The sum has more than the messages: requests for a summary, subagents, and
+  responses that a summary replaced. aioptim counts that rest for the session, not for a call. A
+  session from an editor has no tokens, so its savings are unknown.
+- **Cached tokens.** With Anthropic models, `promptTokens` leaves them out. With OpenAI models it has them
+  in, and nothing records how many: they all count as fresh, so the cost is too high.
+- **Model.** `promptLogs[].modelTitle` on the response, else `chatModelTitle`. Both are the title from the
+  user's config, which can differ from the model's name, and then there is no price. The command
+  line often records neither.
+- **Times.** None on messages. `sessions.json` has `dateCreated` in milliseconds; the last change is the
+  file's own time. So there are no slow commands, idle time or cache breaks to find.
+- **Errors.** `toolCallStates[].status`: `errored`, or `canceled` when the user refused. The command line's
+  `Bash` fails only when the command also wrote to stderr; without that, a failed command looks
+  like a success. In an editor the status is `done`, and the output has
+  `status: "Command failed with exit code N"`.
+- **Reads.** `read_file_range` has `startLine` and `endLine`, both from 1 and included. `Read` and `read_file`
+  read whole files. The path is `filepath`; the command line's `Edit` and `MultiEdit` use `file_path`.
+- **Summaries.** `conversationSummary`. The command line replaces the whole history with one message that
+  holds it. An editor sets it on the last message that it covers, and keeps the others.
+- **Forks.** `cn --fork` copies the messages under a new id and starts the sum again at zero. No id is
+  shared, so aioptim recognizes a copied response by the conversation up to it.

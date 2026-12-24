@@ -7,6 +7,7 @@ use std::path::Path;
 
 use aioptim_core::{HarnessId, RuleId};
 use common::cline::Talk;
+use common::continue_dev;
 use common::droid;
 use common::goose::{self, Recipe};
 use common::opencode::{database, open, root, Chat};
@@ -111,6 +112,13 @@ fn stores_and_projects_stay_untouched() {
         }
         chat.say(droid::MODEL).save(home);
     }
+    for n in [1, 2] {
+        let mut chat = continue_dev::Chat::new(n, &m.project().display().to_string());
+        for _ in 0..3 {
+            chat.read(json!({"filepath": "j.rs"}), &output(5000));
+        }
+        chat.calls(1).save(home);
+    }
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -131,6 +139,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Gse,
             HarnessId::Fdr,
             HarnessId::Cln,
+            HarnessId::Cnt,
             HarnessId::Zed
         ]
     );

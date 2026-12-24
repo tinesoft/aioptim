@@ -15,6 +15,7 @@ mod claude_code;
 mod cline;
 mod codex;
 mod common;
+mod continue_dev;
 mod events;
 mod factory_droid;
 mod goose;
@@ -169,6 +170,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &zed::Zed,
     &qwen::QwenCode,
     &factory_droid::FactoryDroid,
+    &continue_dev::Continue,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {
