@@ -26,6 +26,9 @@ jobs:
       - name: Check tests go through a seam
         run: node tools/scripts/check-test-seams.mjs
 
+      - name: Check for private data
+        run: node tools/scripts/check-private.mjs
+
       - name: Test tools scripts
         run: node --test 'tools/scripts/**/*.test.mjs'
 
@@ -111,7 +114,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS runs it in "Build macOS".
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -187,24 +191,25 @@ jobs:
   # Built here so a broken C dependency fails on develop, not after
   # release.yml has already pushed a version tag.
   cross-build:
-    name: Build ${{ matrix.target }}
+    name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-unknown-linux-gnu
+          - name: aarch64-unknown-linux-gnu
+            targets: aarch64-unknown-linux-gnu
             runner: ubuntu-latest
             use_cross: true
-          - target: x86_64-pc-windows-msvc
+          - name: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
             runner: windows-latest
             use_cross: false
-          # Same runners as release.yml, so a retired macOS image fails here
-          # rather than at release time.
-          - target: x86_64-apple-darwin
-            runner: macos-latest
-            use_cross: false
-          - target: aarch64-apple-darwin
+          # Same runner as release.yml, so a retired macOS image fails here
+          # rather than at release time. One job for everything on macOS: its
+          # runners are scarce, and GitHub cancels a job that waits too long.
+          - name: macOS
+            targets: x86_64-apple-darwin,aarch64-apple-darwin
             runner: macos-latest
             use_cross: false
     env:
@@ -215,7 +220,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
 
       - name: Cache cargo
         uses: actions/cache@v4
@@ -223,8 +228,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: ${{ runner.os }}-${{ matrix.target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ matrix.target }}-cargo-
+          key: ${{ runner.os }}-${{ matrix.name }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ matrix.name }}-cargo-
 
       # Same pin as release.yml.
       - name: Install cross
@@ -233,14 +238,21 @@ jobs:
         with:
           tool: cross@0.2.5
 
+      - name: Scan a store and a project made read-only
+        if: runner.os == 'macOS'
+        run: cargo test -p aioptim-core --test read_only
+
       - name: Build release binaries
+        # Also when the read-only guard failed, so one run shows both results.
+        if: ${{ !cancelled() }}
         shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
+          BUILD: ${{ matrix.use_cross && 'cross' || 'cargo' }}
         run: |
-          if [ "${{ matrix.use_cross }}" = "true" ]; then
-            cross build --release --locked --target ${{ matrix.target }} -p aioptim
-          else
-            cargo build --release --locked --target ${{ matrix.target }} -p aioptim
-          fi
+          for target in ${TARGETS//,/ }; do
+            "$BUILD" build --release --locked --target "$target" -p aioptim
+          done
 
   commitlint:
     name: Commit messages
