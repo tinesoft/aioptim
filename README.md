@@ -28,8 +28,8 @@ the sessions behind it, an estimated saving and a fix.
 
 > [!NOTE]
 > **Early version.** It reads Claude Code, Codex CLI, opencode, Kilo Code, Qwen Code, goose, Factory
-> Droid, Cline, Continue, Vibe and Zed, runs six rules and prints findings. Only Claude Code is
-> checked on real sessions. The terminal UI, applying fixes and the other harnesses come next: see
+> Droid, Cline, Continue, Vibe and Zed, prints findings and applies their fixes. Only Claude Code is
+> checked on real sessions. The terminal UI and the other harnesses come next: see
 > the [spec](.scratch/aioptim/spec.md). It is not on npm or crates.io yet.
 
 ## Install
@@ -50,6 +50,9 @@ aioptim findings --project .             # only this project
 aioptim findings --since 90d             # look back further (or: --since all)
 aioptim findings --min-sessions 3        # ask for more evidence
 aioptim findings --json                  # one finding per line, for scripts
+aioptim fix <finding>                    # show the change, then write it after a yes
+aioptim undo                             # the fixes you applied, and whether they worked
+aioptim undo <fix>                       # take one back, after a yes
 aioptim sources                          # each harness, and what it lets aioptim find
 aioptim prices                           # the date of the model prices
 aioptim prices update                    # download newer ones, after asking
@@ -75,7 +78,10 @@ Dollars are API prices, not what a subscription costs you.
 
 ## Your data
 
-- **Session stores and projects are only read.** This version writes nothing but its own files.
+- **Session stores are only read.** A project or your own setup changes only when you say yes to the
+  diff that `aioptim fix` shows. aioptim never commits to Git.
+- **Every fix can be undone.** The files are backed up first, in aioptim's own folder. Undoing keeps
+  what you edited since, and says so when it can't.
 - **No network**, except `aioptim prices update`, which asks first.
 - **Numbers only.** aioptim keeps numbers about each session after your harness deletes it, but no
   session text, command or prompt.

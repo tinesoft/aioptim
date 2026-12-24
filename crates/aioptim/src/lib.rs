@@ -4,7 +4,7 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use aioptim_core::{Aioptim, Env, Filter, HarnessId, Prices, Progress};
+use aioptim_core::{Aioptim, Env, Error, Filter, Finding, FixKind, HarnessId, Prices, Progress};
 use chrono::{DateTime, Duration, Utc};
 use clap::{Args, Parser, Subcommand};
 
@@ -33,6 +33,16 @@ struct Cli {
 enum Command {
     /// List what to change, by project, most valuable first (the default)
     Findings(FindingsArgs),
+    /// Show what the fix of a finding changes, then write it after a yes
+    Fix {
+        /// The id of the finding, as `aioptim findings` shows it
+        finding: String,
+    },
+    /// Take back an applied fix after a yes, or list them and whether they worked
+    Undo {
+        /// The id of the applied fix; without it, all are listed
+        fix: Option<String>,
+    },
     /// List every harness, its sessions and what they let aioptim find
     Sources {
         /// One JSON object per line
@@ -106,22 +116,30 @@ pub fn run() -> ExitCode {
     let env = Env::from_process();
     let result = match command {
         Command::Findings(args) => findings(env, &args, Utc::now()),
+        Command::Fix { finding } => asking("fix").and_then(|()| {
+            fix(
+                env,
+                &finding,
+                Utc::now(),
+                &mut io::stdin().lock(),
+                &mut io::stdout(),
+            )
+        }),
+        Command::Undo { fix: None } => applied(env),
+        Command::Undo { fix: Some(fix) } => asking("undo")
+            .and_then(|()| undo(env, &fix, &mut io::stdin().lock(), &mut io::stdout())),
         Command::Sources { json } => sources(env, json),
         Command::Prices { action: None } => show_prices(&env),
         Command::Prices {
             action: Some(PricesAction::Update),
-        } => {
-            if io::stdin().is_terminal() {
-                update_prices(
-                    &env,
-                    &mut io::stdin().lock(),
-                    &mut io::stderr(),
-                    &Utc::now().format("%Y-%m-%d").to_string(),
-                )
-            } else {
-                Err("`prices update` asks before it downloads, so it needs a terminal".into())
-            }
-        }
+        } => asking("prices update").and_then(|()| {
+            update_prices(
+                &env,
+                &mut io::stdin().lock(),
+                &mut io::stderr(),
+                &Utc::now().format("%Y-%m-%d").to_string(),
+            )
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -135,6 +153,26 @@ pub fn run() -> ExitCode {
 }
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
+
+/// Refuses a command that asks when nobody is there to answer: a script can't say yes for the
+/// user.
+fn asking(command: &str) -> Outcome {
+    if io::stdin().is_terminal() {
+        Ok(())
+    } else {
+        Err(format!("`{command}` asks before it changes anything, so it needs a terminal").into())
+    }
+}
+
+/// Whether the answer is a yes. No answer is a no.
+fn yes(input: &mut dyn BufRead, output: &mut dyn Write, question: &str) -> io::Result<bool> {
+    write!(output, "{question} [y/N] ")?;
+    output.flush()?;
+    let mut answer = String::new();
+    input.read_line(&mut answer)?;
+    let answer = answer.trim().to_ascii_lowercase();
+    Ok(matches!(answer.as_str(), "y" | "yes"))
+}
 
 fn is_broken_pipe(e: &(dyn std::error::Error + 'static)) -> bool {
     e.downcast_ref::<io::Error>()
@@ -199,6 +237,117 @@ fn findings(env: Env, args: &FindingsArgs, now: DateTime<Utc>) -> Outcome {
     Ok(())
 }
 
+/// The finding with this id: among those `aioptim findings` lists by itself, else with older
+/// sessions or less evidence, as its flags allow.
+fn find(
+    core: &Aioptim,
+    id: &str,
+    now: DateTime<Utc>,
+) -> Result<Finding, Box<dyn std::error::Error>> {
+    let config = core.config();
+    let since = config.since_days.map(|n| now - Duration::days(n.into()));
+    for (since, min_sessions) in [
+        (since, config.min_sessions),
+        (None, config.min_sessions),
+        (None, 1),
+    ] {
+        let report = core.findings(&Filter {
+            since,
+            min_sessions,
+            ..Filter::default()
+        })?;
+        let found = report.findings().find(|f| f.id == id).cloned();
+        if let Some(found) = found {
+            return Ok(found);
+        }
+    }
+    Err(format!("no finding is called {id}; list them with: aioptim findings").into())
+}
+
+/// Shows what a fix changes, asks, and writes it. When a file changes meanwhile, it shows the new
+/// diff and asks again.
+pub fn fix(
+    env: Env,
+    id: &str,
+    now: DateTime<Utc>,
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+) -> Outcome {
+    let style = Style::detect(&env);
+    let core = scanned(env)?;
+    loop {
+        let finding = find(&core, id, now)?;
+        if let (true, Some(brief)) = (finding.is_open(), &finding.fix.brief) {
+            text::brief(output, brief, style)?;
+            return Ok(());
+        }
+        text::fix(output, &finding, style)?;
+        if finding.is_open() && finding.fix.kind == FixKind::Habit {
+            if yes(input, output, "Mark it as done?")? {
+                let done = core.mark_done(&finding, now)?;
+                writeln!(
+                    output,
+                    "Marked. See whether it helps with: aioptim undo\nForget it with: aioptim undo {}",
+                    done.id
+                )?;
+            }
+            return Ok(());
+        }
+        let written = core.preview(&finding).and_then(|preview| {
+            text::files(output, &preview.files, style)?;
+            text::cost(output, &preview, style)?;
+            if !yes(input, output, "Write this?")? {
+                writeln!(output, "Nothing written.")?;
+                return Ok(None);
+            }
+            core.apply(&preview, now).map(Some)
+        });
+        match written {
+            Ok(Some(done)) => {
+                writeln!(
+                    output,
+                    "Written. Take it back with: aioptim undo {}",
+                    done.id
+                )?;
+                return Ok(());
+            }
+            Ok(None) => return Ok(()),
+            Err(e @ Error::Changed(_)) => writeln!(output, "{e}. This is the new diff.\n")?,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Shows what undoing a fix changes, asks, and does it.
+pub fn undo(env: Env, id: &str, input: &mut dyn BufRead, output: &mut dyn Write) -> Outcome {
+    let style = Style::detect(&env);
+    let core = Aioptim::open(env)?;
+    loop {
+        let preview = core.preview_undo(id)?;
+        text::undo(output, &preview, style)?;
+        if !yes(input, output, "Undo it?")? {
+            writeln!(output, "Nothing changed.")?;
+            return Ok(());
+        }
+        match core.undo(&preview) {
+            Ok(()) => {
+                writeln!(output, "Undone.")?;
+                return Ok(());
+            }
+            Err(e @ Error::Changed(_)) => writeln!(output, "{e}. This is the new diff.\n")?,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+fn applied(env: Env) -> Outcome {
+    let core = scanned(env)?;
+    let fixes = core.applied()?;
+    let mut out = io::stdout().lock();
+    text::applied(&mut out, &fixes, core.env(), Style::detect(core.env()))?;
+    Ok(())
+}
+
 fn sources(env: Env, json: bool) -> Outcome {
     let core = scanned(env)?;
     let sources = core.sources()?;
@@ -237,11 +386,7 @@ pub fn update_prices(
 ) -> Outcome {
     let url = env.var("AIOPTIM_PRICES_URL").unwrap_or(PRICES_URL);
     writeln!(output, "Your prices are dated {}.", Prices::read(env).date)?;
-    write!(output, "Download newer ones from {url}? [y/N] ")?;
-    output.flush()?;
-    let mut answer = String::new();
-    input.read_line(&mut answer)?;
-    if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+    if !yes(input, output, &format!("Download newer ones from {url}?"))? {
         writeln!(output, "Nothing downloaded.")?;
         return Ok(());
     }

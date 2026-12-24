@@ -23,13 +23,13 @@ The [interactive terminal mock](https://claude.ai/artifact/Sg5F5A2CVYG5ekEtdxbPE
 | `aioptim` | Opens the terminal UI on ranked fixes |
 | `aioptim findings [--project <path>] [--harness cla,cdx] [--since 30d] [--json]` | Prints findings as text or JSON lines |
 | `aioptim fix <finding>` | Prints the diff, then asks before applying it |
-| `aioptim undo <fix>` | Restores the backup, after asking |
+| `aioptim undo [<fix>]` | Restores the backup, after asking. Without a fix, lists those applied and whether they worked |
 | `aioptim retro <project> [--with codex]` | Runs an LLM retro, after showing its estimated cost |
 | `aioptim report <project> [--format html] [--evidence]` | Writes an HTML, Markdown or JSON report |
 | `aioptim sources` | Lists each harness, its sessions and its tier |
 | `aioptim prices update` | Downloads a newer price table, after asking |
 
-`fix`, `undo` and `retro` refuse to run without a terminal, so a script can never confirm on someone’s behalf.
+`fix`, `undo <fix>` and `retro` refuse to run without a terminal, so a script can never confirm on someone’s behalf.
 
 | Screen | Key | Answers |
 | --- | --- | --- |
@@ -172,9 +172,9 @@ When several fixes would work, the first possible one in this order is proposed:
 3. Save a backup, then replace the file in one step, so a crash cannot leave half a file.
 4. Record the fix for the before/after comparison.
 
-Undo restores the backup. If the file was edited since, undo shows a reverse diff and asks. Fixes to global files are marked, because they affect every project.
+Undo restores the backup. If the file was edited since, undo takes back only the fix and keeps those edits. When they touch the same lines, the backup wins, and the reverse diff says what is lost. Both are shown before asking. Fixes to global files are marked, because they affect every project.
 
-Rules only write a hook, lint or CI change for setups they recognise, such as husky, pre-commit, Make, npm scripts and GitHub Actions. For any other setup, the fix is a brief to copy to a coding agent.
+Rules only write a hook, lint or CI change for setups they recognise, such as husky, pre-commit, Make, npm scripts and GitHub Actions. A hook comes before a CI job, and a check goes in a CI job only when that job already runs the same tool. For any other setup, the fix is a brief to copy to a coding agent.
 
 ### How agent files are written
 
@@ -210,6 +210,8 @@ Each applied fix is measured by its own rule: how often the problem happens per 
 | Lower | The rate fell by 20% or more |
 | No change | The rate moved by less than 20% |
 | Higher | The rate rose by 20% or more |
+
+A problem of the setup counts as once per session until its rule no longer finds it.
 
 This shows a trend, not proof of cause, and the screen says so. When a written rule shows no change, the next stronger fix is proposed: a check in place of a rule.
 

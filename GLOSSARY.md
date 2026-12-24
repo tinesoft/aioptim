@@ -125,7 +125,19 @@ A fix written as a task to copy to a harness, when aioptim can't make the edits 
 _Avoid_: Prompt, instructions
 
 **Habit**:
-Advice to the user, with no file to change.
+Advice to the user, with no file to change. It can be marked as done.
+
+**Applied fix**:
+A fix that was written, or a habit marked as done. It keeps a backup, for undo, and is measured until
+it is undone.
+
+**Result**:
+Whether an applied fix worked: its rule's rate per session in the 30 days before, against the rate
+since. Too early, lower, no change or higher.
+_Avoid_: Proof, success
+
+**Open finding**:
+A finding with something left to do: no fix is applied, or the last one didn't help.
 
 **Agent file**:
 A file a harness loads into every session: `AGENTS.md`, `CLAUDE.md`.
