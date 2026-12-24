@@ -2,6 +2,7 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod cline;
+pub mod droid;
 pub mod goose;
 pub mod opencode;
 pub mod qwen;

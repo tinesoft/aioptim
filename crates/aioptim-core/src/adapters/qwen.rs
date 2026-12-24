@@ -78,7 +78,13 @@ impl Adapter for QwenCode {
                     .filter(|p| p.extension().is_some_and(|e| e == "jsonl")),
             );
         }
-        files.into_iter().map(StoreFile::file).collect()
+        files
+            .into_iter()
+            .map(|path| {
+                let beside = ["telemetry.json", "meta.json"].map(|e| path.with_extension(e));
+                StoreFile::file(path).with(beside.into())
+            })
+            .collect()
     }
 
     fn read(&self, file: &StoreFile, _: &Path, _: Option<&HashSet<&str>>) -> ReadFile {

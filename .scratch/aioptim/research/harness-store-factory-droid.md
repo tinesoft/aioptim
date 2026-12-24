@@ -221,3 +221,31 @@ then be covered.
 4. How are folder names encoded on Windows, and how were sessions laid out before v0.26.7?
 5. Is `FACTORY_HOME` real?
 6. How are archived and forked sessions marked on disk?
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 14. **Not checked on a real session.** Droid is closed source. The sources
+are its documentation (`docs.factory.com`, hooks and subagents pages) and tools that read real
+sessions: `sageox/ox` (`cmd/ox-adapter-droid`, with a scrubbed session of droid 0.126.0),
+`ain3sh/droid-session-explorer`, `specstoryai/getspecstory`, `ccusage`, `tokscale`, and the format notes
+in `empathic/toolpath` pull request 366, taken from the 0.242.0 binary.
+
+- **Tokens.** One running sum per session, `tokenUsage` in `<session>.settings.json`. aioptim counts it for
+  the session and never spreads it over the calls, so findings about one call's tokens are weighed
+  with estimates only. `inclusiveTokenUsage` adds the subagents, which have sessions of their own: it is
+  not read. `thinkingTokens` is not counted, because nothing says whether it is in `outputTokens`.
+- **Model.** `message.modelId` on newer responses. The settings' `model` is the last one chosen, or
+  `auto`. When the responses name more than one, the sum has no model, and so no price.
+- **Tools.** `Read`, `LS`, `Grep`, `Glob`, `Edit`, `Create`, `ApplyPatch`, `Execute`, `Task`; MCP tools are
+  `<server>___<tool>`. `Execute` has `command`; `Read`, `Edit` and `Create` have `file_path`.
+- **Errors.** `is_error` on the `tool_result`. `Execute` output ends with `[Process exited with code N]`,
+  also when `is_error` is false. A call the user stopped says `cancelled by user`.
+- **Times.** Only those of the messages, so a command's time includes the wait for permission.
+- **Not prompts.** `message.visibility` `llm_only` or `user_only`, and text in `<system-reminder>`.
+- **Subagents.** `callingSessionId` in `session_start`, or in a tag's `metadata` in the settings.
+
+To check on a real session: whether a fork copies its parent's messages with their ids, and its
+`tokenUsage` too (the tokens would count twice); whether `inputTokens` leaves out the cached ones; whether
+`outputTokens` has the thinking in it; what `Read`'s `offset` counts from, and the name of `Execute`'s
+background flag (`fireAndForget` is assumed); and whether `FACTORY_HOME` moves the store (it is not
+read, because no documentation has it).

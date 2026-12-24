@@ -319,6 +319,7 @@ fn sources_list_every_harness() {
             "Kilo Code",
             "Qwen Code",
             "goose",
+            "Factory Droid",
             "Cline",
             "Zed"
         ]

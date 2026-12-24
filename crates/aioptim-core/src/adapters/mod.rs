@@ -16,6 +16,7 @@ mod cline;
 mod codex;
 mod common;
 mod events;
+mod factory_droid;
 mod goose;
 mod kilo_code;
 mod opencode;
@@ -33,6 +34,8 @@ pub struct StoreFile {
     pub path: PathBuf,
     /// A SQLite database, which holds many sessions and is read from a snapshot copy.
     pub sqlite: bool,
+    /// Files that hold more about the same session.
+    pub beside: Vec<PathBuf>,
 }
 
 impl StoreFile {
@@ -40,11 +43,21 @@ impl StoreFile {
         StoreFile {
             path,
             sqlite: false,
+            beside: vec![],
         }
     }
 
+    /// With the files that hold more about it: a change there is a change of the session.
+    pub fn with(self, beside: Vec<PathBuf>) -> Self {
+        StoreFile { beside, ..self }
+    }
+
     pub fn sqlite(path: PathBuf) -> Self {
-        StoreFile { path, sqlite: true }
+        StoreFile {
+            path,
+            sqlite: true,
+            beside: vec![],
+        }
     }
 
     /// A store file known only by its path.
@@ -54,7 +67,11 @@ impl StoreFile {
             .and_then(|mut f| f.read_exact(&mut head))
             .is_ok()
             && &head == b"SQLite format 3\0";
-        StoreFile { path, sqlite }
+        StoreFile {
+            path,
+            sqlite,
+            beside: vec![],
+        }
     }
 
     /// The files whose size and time say whether it changed. A database's latest writes can be in
@@ -64,6 +81,7 @@ impl StoreFile {
         if self.sqlite {
             parts.push(sidecar(&self.path, "-wal"));
         }
+        parts.extend(self.beside.iter().cloned());
         parts
     }
 
@@ -150,6 +168,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &goose::Goose,
     &zed::Zed,
     &qwen::QwenCode,
+    &factory_droid::FactoryDroid,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {
