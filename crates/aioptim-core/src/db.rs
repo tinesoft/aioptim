@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::adapters::StoreFile;
 use crate::facts::Fact;
-use crate::model::{Call, Event, HarnessId, Session, Usage};
+use crate::model::{Event, HarnessId, Session, Usage};
 use crate::rules::{Found, RuleId, Waste};
 use crate::Result;
 
@@ -366,24 +366,32 @@ impl Writer<'_> {
         )?;
         let id = self.conn.last_insert_rowid();
         let mut usage: Vec<(&str, u64, Usage)> = vec![];
-        for call in calls(session) {
-            if let Some(call_id) = &call.id {
-                self.conn.execute(
-                    "INSERT OR IGNORE INTO calls (id, session) VALUES (?1, ?2)",
-                    params![hash(&[call_id]), id],
-                )?;
-            }
-            let Some(u) = call.usage else { continue };
-            match usage.iter_mut().find(|(m, ..)| *m == call.model) {
+        for event in &session.events {
+            let (model, calls, u) = match event {
+                Event::Call(call) => {
+                    if let Some(call_id) = &call.id {
+                        self.conn.execute(
+                            "INSERT OR IGNORE INTO calls (id, session) VALUES (?1, ?2)",
+                            params![hash(&[call_id]), id],
+                        )?;
+                    }
+                    let Some(u) = call.usage else { continue };
+                    (&call.model, 1, u)
+                }
+                // Nothing says how many calls it covers.
+                Event::Total { model, usage } => (model, 0, *usage),
+                _ => continue,
+            };
+            match usage.iter_mut().find(|(m, ..)| m == model) {
                 Some((_, n, sum)) => {
-                    *n += 1;
+                    *n += calls;
                     sum.input += u.input;
                     sum.output += u.output;
                     sum.cache_read += u.cache_read;
                     sum.cache_write += u.cache_write;
                     sum.cache_write_1h += u.cache_write_1h;
                 }
-                None => usage.push((&call.model, 1, u)),
+                None => usage.push((model, calls, u)),
             }
         }
         for (model, n, u) in usage {
@@ -430,13 +438,6 @@ impl Writer<'_> {
         }
         Ok(())
     }
-}
-
-fn calls(session: &Session) -> impl Iterator<Item = &Call> {
-    session.events.iter().filter_map(|e| match e {
-        Event::Call(c) => Some(c),
-        _ => None,
-    })
 }
 
 /// Cuts the events up to the last call of the leading run of calls that another session owns.

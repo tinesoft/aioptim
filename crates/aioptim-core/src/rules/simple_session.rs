@@ -30,6 +30,8 @@ pub(super) fn detect(session: &Session) -> Option<Hit> {
                 }
             }
             Event::Compaction { .. } | Event::LimitReached { .. } => return None,
+            // Its tokens may be of many more calls than the session shows.
+            Event::Total { .. } => return None,
             Event::Prompt { .. } => {}
         }
     }

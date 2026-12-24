@@ -50,7 +50,7 @@ pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
             }
             // Another agent's message is no pause of the user.
             Event::Prompt { text, .. } => prompted |= text.is_some(),
-            Event::Tool(_) => {}
+            Event::Tool(_) | Event::Total { .. } => {}
         }
         before = before.max(event.ts());
     }

@@ -175,6 +175,10 @@ pub enum Event {
     Compaction { ts: Option<DateTime<Utc>> },
     /// The provider refused a call because a usage limit was reached.
     LimitReached { ts: Option<DateTime<Utc>> },
+    /// Tokens the harness recorded without saying which calls used them, such as one sum for the
+    /// session. They count in what the session cost, and no rule reads them.
+    #[allow(dead_code)] // the first adapters to need it come next
+    Total { model: String, usage: Usage },
 }
 
 impl Event {
@@ -184,6 +188,7 @@ impl Event {
             Event::Prompt { ts, .. } | Event::Compaction { ts } | Event::LimitReached { ts } => *ts,
             Event::Call(c) => c.ts,
             Event::Tool(t) => t.ended.or(t.started),
+            Event::Total { .. } => None,
         }
     }
 }
