@@ -42,6 +42,9 @@ pub struct Fix {
     /// The task to hand to a coding agent, when the setup isn't one aioptim can change.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brief: Option<String>,
+    /// The part of `always_loaded` that comes from loading a file that was there already.
+    #[serde(skip)]
+    pub(crate) linked: i64,
 }
 
 /// One change to one file.
@@ -138,6 +141,7 @@ impl Fix {
             always_loaded: 0,
             edits: vec![],
             brief: None,
+            linked: 0,
         }
     }
 
@@ -203,7 +207,20 @@ impl Fix {
             self.edits.clear();
         }
         if self.edits.is_empty() && self.kind != FixKind::Habit {
-            self.brief = Some(format!("{title}.\n\n{why}\n\n{}", self.text));
+            let lines: Vec<&str> = (self.diff.iter())
+                .filter_map(|l| match l {
+                    LineChange::Add(l) => Some(l.as_str()),
+                    LineChange::Remove(_) => None,
+                })
+                .collect();
+            let line = match (secret, lines.is_empty()) {
+                (false, false) => format!(
+                    "\n\nAdd this to the project's agent file:\n\n{}",
+                    lines.join("\n")
+                ),
+                _ => String::new(),
+            };
+            self.brief = Some(format!("{title}.\n\n{why}\n\n{}{line}", self.text));
         }
         self
     }

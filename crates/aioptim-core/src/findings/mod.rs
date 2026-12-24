@@ -12,11 +12,12 @@ use crate::apply::Backups;
 use crate::config::Config;
 use crate::db::{finding_hash, Db, SessionRow};
 use crate::facts::Fact;
-use crate::fix::Fix;
-use crate::model::{HarnessId, Session};
+use crate::fix::{Change, Fix};
+use crate::model::{estimate_tokens, HarnessId, Session};
 use crate::prices::{Prices, Weights};
 use crate::redact::redact;
 use crate::rules::{self, Group, Hit, RuleId, Waste};
+use crate::setup;
 use crate::{Env, Result};
 
 mod describe;
@@ -551,13 +552,15 @@ impl<'a> Scope<'a> {
     /// Takes the cost of a new line in every session off the saving. False when the line would
     /// cost more tokens than it saves, and saves no time.
     fn pays(&self, f: &mut Finding) -> bool {
-        let (Some(saved), true) = (f.saving.tokens, f.fix.always_loaded > 0) else {
+        // Loading AGENTS.md at last isn't the price of one line in it.
+        let added = f.fix.always_loaded - f.fix.linked;
+        let (Some(saved), true) = (f.saving.tokens, added > 0) else {
             return true;
         };
         let cost: f64 = self
             .rows
             .iter()
-            .filter_map(|row| self.loaded(row, f.fix.always_loaded as u64))
+            .filter_map(|row| self.loaded(row, added as u64))
             .sum();
         if saved == 0 {
             return true; // its worth isn't in tokens
@@ -579,6 +582,30 @@ impl<'a> Scope<'a> {
             rewritten: 0,
         };
         (calls > 0).then(|| weigh(&waste, &self.prices.weights(main_model(row))))
+    }
+
+    /// One new line in the project's agent file. When that is an `AGENTS.md` that Claude Code
+    /// doesn't load, its own file gets a line that points there.
+    fn agent_line(&self, fix: Fix, heading: &str, line: String) -> Fix {
+        let file = self.root.map(setup::instructions_file);
+        let fix = fix.line(file, heading, line);
+        let claude = self.rows.iter().any(|r| r.harness == HarnessId::Cla);
+        let link = self
+            .root
+            .filter(|_| claude && file == Some("AGENTS.md"))
+            .and_then(|root| Some((root, setup::claude_link(root)?)));
+        let Some((root, (claude, link))) = link else {
+            return fix;
+        };
+        let text = std::fs::read_to_string(root.join("AGENTS.md")).unwrap_or_default();
+        let linked = (estimate_tokens(&text) + estimate_tokens(link)) as i64;
+        let always_loaded = fix.always_loaded + linked;
+        let lines = vec![link.to_owned()];
+        Fix {
+            always_loaded,
+            linked,
+            ..fix.edit(claude, Change::Append { lines })
+        }
     }
 
     /// The sessions that hold a fact, by the session the user started.

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -266,9 +266,27 @@ impl Guardrails {
     /// The checks that no hook and no CI job runs, and whether each is quick enough for a
     /// commit. Anything that may run one counts: its name or its tool in a hook or CI file.
     pub fn unguarded(&self) -> Vec<(String, bool)> {
+        let (text, added) = self.runs(|_| true);
+        self.scripts
+            .iter()
+            .filter(|(name, _)| !added.contains(*name))
+            .filter_map(|(name, script)| {
+                let quick = checks(name)?;
+                let tool = script.body.split_whitespace().next().unwrap_or("");
+                // What `npm init` writes.
+                let placeholder = script.body.contains("no test specified");
+                (!placeholder && !tool.is_empty() && !says(&text, tool))
+                    .then(|| (name.clone(), quick))
+            })
+            .collect()
+    }
+
+    /// The text of some guards and of the scripts they run, and the names of those scripts.
+    fn runs(&self, which: impl Fn(&Guard) -> bool) -> (String, BTreeSet<String>) {
         let mut text: String = self
             .guards
             .iter()
+            .filter(|g| which(g))
             .flat_map(|g| [g.text.as_str(), "\n"])
             .collect();
         // A guard can run a script that runs others.
@@ -288,28 +306,14 @@ impl Guardrails {
                 text.push_str(&script.body);
             }
         }
-        self.scripts
-            .iter()
-            .filter(|(name, _)| !added.contains(*name))
-            .filter_map(|(name, script)| {
-                let quick = checks(name)?;
-                let tool = script.body.split_whitespace().next().unwrap_or("");
-                // What `npm init` writes.
-                let placeholder = script.body.contains("no test specified");
-                (!placeholder && !tool.is_empty() && !says(&text, tool))
-                    .then(|| (name.clone(), quick))
-            })
-            .collect()
+        (text, added)
     }
 
     /// Whether a Git hook already runs this check.
     pub fn on_commit(&self, check: &str) -> bool {
         let word = check.split(' ').next_back().unwrap_or(check);
-        self.guards
-            .iter()
-            .filter(|g| !CI_FOLDERS.iter().any(|f| g.file.starts_with(f)))
-            .filter(|g| !g.file.ends_with("ci.yml") && !g.file.starts_with(".claude/"))
-            .any(|g| says(&g.text, word))
+        let (text, _) = self.runs(|g| !is_ci(&g.file) && !g.file.starts_with(".claude/"));
+        says(&text, word)
     }
 
     /// What a hook or CI job calls that isn't there.
@@ -356,6 +360,11 @@ impl Guardrails {
     }
 }
 
+/// Whether a guard is a CI job, and not a hook.
+pub(crate) fn is_ci(file: &str) -> bool {
+    CI_FOLDERS.iter().any(|f| file.starts_with(f)) || file.ends_with("ci.yml")
+}
+
 /// A call to something missing.
 #[derive(Debug, Clone)]
 pub(crate) struct Broken {
@@ -373,7 +382,7 @@ enum Call {
 }
 
 /// `word` on its own in `text`: `lint` in `nx lint` and `-t lint`, not in `lint-staged`.
-fn says(text: &str, word: &str) -> bool {
+pub(crate) fn says(text: &str, word: &str) -> bool {
     let inner = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
     text.match_indices(word)
         .any(|(at, _)| !text[..at].ends_with(inner) && !text[at + word.len()..].starts_with(inner))
@@ -408,9 +417,4 @@ fn calls(command: &str) -> Vec<Call> {
         }
     }
     out
-}
-
-/// Whether the repository uses husky's current layout.
-pub(crate) fn husky(root: &Path) -> Option<PathBuf> {
-    Some(root.join(".husky/pre-commit")).filter(|_| root.join(".husky").is_dir())
 }

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::describe::on_commit;
+use super::describe::{by_hand, written};
 use super::{evidence, main_model, roots, weigh, Finding, Said, Scope, Seen, EVIDENCE};
 use crate::db::finding_hash;
 use crate::facts::Fact;
@@ -13,6 +13,7 @@ use crate::fix::{Change, Fix, FixKind};
 use crate::model::{estimate_tokens, AddOnKind, HarnessId};
 use crate::rules::{RuleId, Waste};
 use crate::setup::addons::{self, Installed};
+use crate::setup::checks::{self, Added};
 use crate::setup::text::{self, Section};
 use crate::setup::{self, guardrails, FileIndex};
 use crate::Result;
@@ -676,25 +677,55 @@ impl<'a> Scope<'a> {
         };
         let (quick, slow) = (run(true), run(false));
         let names: Vec<String> = missing.iter().map(|(n, _)| format!("`{n}`")).collect();
-        let fix = if quick.is_empty() {
-            Fix::new(
-                FixKind::Check,
-                format!("Add a CI job that runs `{}`.", slow.join("` and `")),
-            )
+        let and = |list: &[String]| list.join("` and `");
+        // Slow checks go to CI. Quick ones too, when there is no hook to put them in.
+        let hook = Some(&quick)
+            .filter(|q| !q.is_empty())
+            .and_then(|q| checks::on_commit(root, rails, q));
+        let left = if hook.is_some() {
+            slow.clone()
         } else {
-            let mut text = "Run the scripts that already exist on every commit.".to_owned();
-            if !slow.is_empty() {
-                text.push_str(&format!(" Leave `{}` to a CI job.", slow.join("` and `")));
+            [quick.clone(), slow.clone()].concat()
+        };
+        let ci = Some(&left)
+            .filter(|l| !l.is_empty())
+            .and_then(|l| checks::in_ci(root, rails, l));
+        let on_commit = !quick.is_empty() && (hook.is_some() || ci.is_none());
+        let fix = match (hook, ci) {
+            (Some(hook), Some(ci)) => {
+                let text = "Run the quick scripts on every commit, and the slow ones in CI.";
+                let note = hook.note.or(ci.note);
+                let edits = [hook.edits, ci.edits].concat();
+                written(text, Added { edits, note })
             }
-            on_commit(self, &text, &quick)
+            (None, Some(ci)) => written(
+                "Run the scripts that already exist in the CI job that is there.",
+                ci,
+            ),
+            (None, None) if quick.is_empty() => Fix::new(
+                FixKind::Check,
+                format!("Add a CI job that runs `{}`.", and(&slow)),
+            ),
+            (hook, None) => {
+                let mut text = "Run the scripts that already exist on every commit.".to_owned();
+                if !slow.is_empty() {
+                    text.push_str(&format!(" Leave `{}` to a CI job.", and(&slow)));
+                }
+                match hook {
+                    Some(hook) => written(&text, hook),
+                    None => Fix::new(FixKind::Check, format!("{text} {}", by_hand(&quick))),
+                }
+            }
         };
         let said = Said {
-            title: match quick.is_empty() {
-                true => "Run the tests in CI".to_owned(),
-                false => format!(
-                    "Run {} on commit",
-                    names[..quick.len().min(names.len())].join(" and ")
-                ),
+            title: match (on_commit, quick.is_empty()) {
+                (true, _) => {
+                    let quick = missing.iter().filter(|(_, q)| *q);
+                    let quick: Vec<String> = quick.map(|(n, _)| format!("`{n}`")).collect();
+                    format!("Run {} on commit", quick.join(" and "))
+                }
+                (false, true) => "Run the tests in CI".to_owned(),
+                (false, false) => format!("Run {} in CI", names.join(" and ")),
             },
             why: format!(
                 "The project has {}, but no hook or CI job runs {}.",
@@ -810,8 +841,8 @@ impl<'a> Scope<'a> {
                   too."
                 .to_owned(),
             possible: Some("A subagent may need the whole file for a task of its own."),
-            fix: Fix::new(FixKind::Rule, "Put what is known in the subagent's task.").line(
-                self.root.map(setup::instructions_file),
+            fix: self.agent_line(
+                Fix::new(FixKind::Rule, "Put what is known in the subagent's task."),
                 "Working in this repo",
                 line,
             ),

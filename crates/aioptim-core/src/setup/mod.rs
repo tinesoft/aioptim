@@ -12,6 +12,7 @@ use crate::model::{estimate_tokens, HarnessId};
 use crate::Env;
 
 pub(crate) mod addons;
+pub(crate) mod checks;
 pub(crate) mod guardrails;
 pub(crate) mod text;
 
@@ -41,12 +42,7 @@ pub(crate) fn loaded_files(root: &Path, harness: HarnessId) -> Vec<PathBuf> {
     let exists = |name: &str| Some(root.join(name)).filter(|p| p.is_file());
     match harness {
         // Claude Code reads CLAUDE.md, and AGENTS.md when it is imported.
-        HarnessId::Cla => with_imports(
-            ["CLAUDE.md", ".claude/CLAUDE.md"]
-                .into_iter()
-                .filter_map(exists)
-                .collect(),
-        ),
+        HarnessId::Cla => with_imports(CLAUDE_FILES.into_iter().filter_map(exists).collect()),
         _ => exists("AGENTS.md").into_iter().collect(),
     }
 }
@@ -97,15 +93,35 @@ fn with_imports(mut files: Vec<PathBuf>) -> Vec<PathBuf> {
     files
 }
 
+const CLAUDE_FILES: [&str; 2] = ["CLAUDE.md", ".claude/CLAUDE.md"];
+
 /// Where a new shared instruction goes: the file the repo already uses. `AGENTS.md` when there
 /// are several, or none.
 pub(crate) fn instructions_file(root: &Path) -> &'static str {
     let has = |name: &str| root.join(name).is_file();
-    if !has("AGENTS.md") && has("CLAUDE.md") {
-        "CLAUDE.md"
-    } else {
-        "AGENTS.md"
-    }
+    let claude = CLAUDE_FILES.into_iter().find(|f| has(f));
+    claude.filter(|_| !has("AGENTS.md")).unwrap_or("AGENTS.md")
+}
+
+/// The line that makes Claude Code load `AGENTS.md`, and the file it goes in. `None` when it is
+/// loaded already. This keeps `AGENTS.md` the single source.
+pub(crate) fn claude_link(root: &Path) -> Option<(&'static str, &'static str)> {
+    let has = |name: &str| root.join(name).is_file();
+    let file = CLAUDE_FILES.into_iter().find(|f| has(f));
+    let file = file.unwrap_or("CLAUDE.md");
+    let line = match file {
+        "CLAUDE.md" => "@AGENTS.md",
+        _ => "@../AGENTS.md",
+    };
+    // One can be a link to the other.
+    let same = |a: &Path, b: &Path| {
+        let real = |p: &Path| fs::canonicalize(p).ok();
+        real(a).is_some_and(|a| Some(a) == real(b))
+    };
+    let agents = root.join("AGENTS.md");
+    let loaded = loaded_files(root, HarnessId::Cla);
+    let named = fs::read_to_string(root.join(file)).is_ok_and(|t| t.contains(line));
+    (!named && !loaded.iter().any(|f| same(f, &agents))).then_some((file, line))
 }
 
 /// A line of an agent file that names a path that doesn't exist.

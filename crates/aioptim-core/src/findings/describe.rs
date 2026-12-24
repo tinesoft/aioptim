@@ -1,12 +1,16 @@
 //! The words and the fix of a finding that comes from hits.
 
+use std::path::Path;
+
 use super::{clip, Said, Scope, MAX_TITLE};
 use crate::command;
 use crate::fix::{Change, Fix, FixKind, LineChange};
 use crate::model::HarnessId;
 use crate::redact::redact;
 use crate::rules::{Hit, RuleId};
-use crate::setup::{self, addons, guardrails};
+use crate::setup::checks::{self, Added};
+use crate::setup::guardrails::{self, Guardrails};
+use crate::setup::{self, addons};
 
 const COMMANDS: &str = "Commands";
 const PLACES: &str = "Where things are";
@@ -181,7 +185,7 @@ pub(super) fn fix(hit: &Hit, scope: &Scope) -> Option<Fix> {
     let subject = redact(&hit.subject);
     let file = scope.root.map(setup::instructions_file);
     let line = |kind, text: &str, heading: &str, line: String| {
-        Fix::new(kind, text).line(file, heading, line)
+        scope.agent_line(Fix::new(kind, text), heading, line)
     };
     Some(match hit.rule {
         RuleId::ReRead | RuleId::WholeRead => line(
@@ -395,27 +399,33 @@ fn late_check(hit: &Hit, scope: &Scope) -> Option<Fix> {
     };
     debug_assert!(command::is_check(&hit.subject));
     let text = "Move the check to the commit, where it costs no tokens and can't be forgotten.";
-    Some(on_commit(scope, text, &[command.to_owned()]))
+    Some(on_commit(root, &rails, text, &[command.to_owned()]))
 }
 
-/// A fix that runs `commands` before each commit: written for husky, a brief for the rest.
-pub(super) fn on_commit(scope: &Scope, text: &str, commands: &[String]) -> Fix {
-    if scope.root.and_then(guardrails::husky).is_some() {
-        return Fix::new(FixKind::Check, text).edit(
-            ".husky/pre-commit",
-            Change::Append {
-                lines: commands.to_vec(),
-            },
-        );
+/// A fix that runs `commands` before each commit: a brief when the project has no hooks that
+/// aioptim can write.
+fn on_commit(root: &Path, rails: &Guardrails, text: &str, commands: &[String]) -> Fix {
+    match checks::on_commit(root, rails, commands) {
+        Some(added) => written(text, added),
+        None => Fix::new(FixKind::Check, format!("{text} {}", by_hand(commands))),
     }
+}
+
+/// What to do where aioptim can't write the check.
+pub(super) fn by_hand(commands: &[String]) -> String {
     let list: Vec<String> = commands.iter().map(|c| format!("`{c}`")).collect();
-    Fix::new(
-        FixKind::Check,
-        format!(
-            "{text} Run {} from the project's Git hook, or from a CI job when it has no hooks.",
-            list.join(" and ")
-        ),
+    format!(
+        "Run {} from the project's Git hook, or from a CI job when it has no hooks.",
+        list.join(" and ")
     )
+}
+
+pub(super) fn written(text: &str, added: Added) -> Fix {
+    let text = [Some(text.to_owned()), added.note];
+    let text: Vec<String> = text.into_iter().flatten().collect();
+    let fix = Fix::new(FixKind::Check, text.join(" "));
+    let edits = added.edits.into_iter();
+    edits.fold(fix, |fix, (file, change)| fix.edit(file, change))
 }
 
 /// The check to use when a line in `files` didn't help: it can't be ignored.

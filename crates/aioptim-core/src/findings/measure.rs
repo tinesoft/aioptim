@@ -44,7 +44,7 @@ pub struct AppliedFix {
     pub before: f64,
     /// The same since; `None` while it is too early to say.
     pub after: Option<f64>,
-    /// What `before` and `after` count, such as `reads`.
+    /// What `before` and `after` count, such as `re-reads`.
     pub unit: &'static str,
     pub sessions_before: u32,
     /// Sessions started since.
@@ -232,7 +232,8 @@ fn compare(before: f64, after: f64) -> FixResult {
 /// What a rule counts in a session.
 fn unit(rule: RuleId) -> &'static str {
     match rule {
-        RuleId::ReRead | RuleId::SerialCalls => "reads",
+        RuleId::ReRead => "re-reads",
+        RuleId::SerialCalls => "reads",
         RuleId::BigOutput => "big outputs",
         RuleId::WholeRead => "whole reads",
         RuleId::CacheGap | RuleId::CacheBreak => "cache writes",

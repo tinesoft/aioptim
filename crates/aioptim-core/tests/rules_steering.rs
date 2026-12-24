@@ -454,3 +454,94 @@ fn nine_lines_or_2_sessions_are_no_repeated_context() {
     }
     assert!(m.findings(RuleId::RepeatedContext).is_empty());
 }
+
+// ── where a check goes ───────────────────────────────────────────────────────
+
+/// The finding's title, and a file of the project after its missing checks were added.
+fn guarded(package: &str, files: &[(&str, &str)], changed: &str) -> (String, String) {
+    let m = repo(package);
+    for (file, text) in files {
+        m.write(file, text);
+    }
+    let core = m.open();
+    let report = core.findings(&common::last_30_days()).unwrap();
+    let f = report.findings().find(|f| f.rule == RuleId::NoGuardrail);
+    let f = f.expect("a missing guardrail");
+    core.apply(&core.preview(f).unwrap(), common::now())
+        .unwrap();
+    let left = m.findings(RuleId::NoGuardrail);
+    assert!(left.iter().all(|f| !f.title.contains("lint")), "{left:#?}");
+    let text = std::fs::read_to_string(m.project().join(changed)).unwrap();
+    (f.title.clone(), text)
+}
+
+const LINT: &str = r#"{"scripts": {"lint": "eslint ."}}"#;
+
+#[test]
+fn a_check_goes_into_the_pre_commit_config() {
+    let config = "repos:\n  - repo: https://github.com/psf/black\n    rev: 24.1.0\n    hooks:\n      - id: black\n\nci:\n  autofix_prs: false\n";
+    let (title, text) = guarded(
+        LINT,
+        &[(".pre-commit-config.yaml", config)],
+        ".pre-commit-config.yaml",
+    );
+    assert_eq!(title, "Run `lint` on commit");
+    assert_eq!(
+        text,
+        "repos:\n  - repo: https://github.com/psf/black\n    rev: 24.1.0\n    hooks:\n      - id: black\n  \
+         - repo: local\n    hooks:\n      - id: lint\n        name: npm run lint\n        \
+         entry: npm run lint\n        language: system\n        pass_filenames: false\n\nci:\n  autofix_prs: false\n"
+    );
+}
+
+#[test]
+fn a_check_goes_into_the_hooks_of_package_json() {
+    let package = "{\n  \"scripts\": {\"lint\": \"eslint .\"},\n  \"simple-git-hooks\": {\n    \"pre-commit\": \"npx lint-staged\"\n  }\n}\n";
+    let (_, text) = guarded(package, &[], "package.json");
+    assert_eq!(
+        text,
+        package.replace("npx lint-staged", "npx lint-staged && npm run lint")
+    );
+}
+
+#[test]
+fn a_check_goes_into_the_script_or_target_that_a_hook_runs() {
+    let hook = ("githooks/pre-commit", "#!/bin/sh\nmake check\n");
+    let make = "check: fmt ## all checks\n\t@echo ok\n\nfmt:\n\tgofmt -l .\n\nlint:\n\tgolangci-lint run\n";
+    let (_, text) = guarded("{}", &[hook, ("Makefile", make)], "Makefile");
+    assert_eq!(text, make.replace("check: fmt ##", "check: fmt lint ##"));
+
+    let package = r#"{"scripts": {"check": "prettier --check .", "lint": "eslint ."}}"#;
+    let hook = ("githooks/pre-commit", "npm run check\n");
+    let (_, text) = guarded(package, &[hook], "package.json");
+    assert_eq!(
+        text,
+        r#"{"scripts": {"check": "prettier --check . && npm run lint", "lint": "eslint ."}}"#
+    );
+}
+
+#[test]
+fn without_hooks_a_check_goes_into_the_job_that_has_its_tool() {
+    let ci = "on: [push, pull_request]\njobs:\n  notes:\n    steps:\n      - run: echo hi\n  build:\n    steps:\n      - uses: actions/setup-node@v4\n      - run: |\n          npm ci\n          npm run build\n  after:\n    needs: build\n";
+    let (title, text) = guarded(
+        PACKAGE,
+        &[(".github/workflows/ci.yml", ci)],
+        ".github/workflows/ci.yml",
+    );
+    assert_eq!(title, "Run `lint` and `test` in CI");
+    assert_eq!(
+        text,
+        ci.replace(
+            "npm run build\n",
+            "npm run build\n      - run: npm run lint\n      - run: npm run test\n"
+        )
+    );
+}
+
+#[test]
+fn a_hook_that_leaves_early_gets_a_brief() {
+    let m = repo(LINT);
+    m.write(".husky/pre-commit", "npx lint-staged\nexit 0\n");
+    let f = m.finding(RuleId::NoGuardrail);
+    assert!(f.fix.edits.is_empty() && f.fix.brief.is_some());
+}
