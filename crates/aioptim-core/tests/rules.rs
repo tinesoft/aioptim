@@ -117,6 +117,50 @@ fn a_result_of_10k_tokens_is_not() {
 }
 
 #[test]
+fn showing_files_and_diffs_is_reading_not_noise() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for line in [
+            "cd src && cat a.rs b.rs; git log --oneline -3",
+            "sed -n 1,760p a.rs",
+            "git diff main...HEAD -- src | head -500",
+            "for f in a b; do echo $f; cat $f; done",
+        ] {
+            t.bash(line, 1, &output(12_000));
+        }
+        t.calls(1);
+    });
+    assert!(m.findings(RuleId::BigOutput).is_empty());
+}
+
+#[test]
+fn a_noisy_command_after_a_file_is_named() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.bash("cat a.txt; make e2e", 1, &output(12_000)).calls(1);
+    });
+    let f = m.finding(RuleId::BigOutput);
+    assert_eq!(f.title, "Shorten the output of `make e2e`");
+    assert!(f.possible.is_none());
+}
+
+#[test]
+fn a_big_web_page_or_mcp_result_gets_advice_that_fits() {
+    let of = |tool: &str| {
+        let m = Machine::new();
+        m.twice(|t| {
+            t.tool(tool, json!({}), 1, &output(12_000), false).calls(1);
+        });
+        m.finding(RuleId::BigOutput)
+    };
+    let web = of("WebFetch");
+    assert!(web.fix.text.contains("page"), "{}", web.fix.text);
+    assert!(!format!("{:?}", web.fix).contains("to a file"));
+    // An MCP server can return text that is needed whole, such as instructions.
+    assert!(of("mcp__docs__read_file").possible.is_some());
+}
+
+#[test]
 fn an_output_the_model_never_saw_costs_nothing() {
     let m = Machine::new();
     m.twice(|t| {
@@ -275,6 +319,60 @@ fn the_text_a_command_writes_is_not_a_command() {
 }
 
 #[test]
+fn a_slow_command_is_named_after_the_part_that_works() {
+    for line in [
+        "cat notes.md; pnpm vitest run",
+        "cargo fmt --all && pnpm vitest run",
+        "python3 - <<'EOF'\nprint(1)\nEOF\npnpm vitest run 2>&1 | tail -3",
+        "git add -A && sed -i s/a/b/ x && pnpm vitest run",
+        "for i in 1 2 3; do pnpm vitest run; done",
+        "D=$(cat path.txt); pnpm vitest run",
+    ] {
+        let m = Machine::new();
+        m.twice(|t| {
+            for _ in 0..3 {
+                t.bash(line, 100, "ok");
+            }
+        });
+        let f = m.finding(RuleId::SlowCommand);
+        assert_eq!(f.title, "Run less with `pnpm vitest`", "{line}");
+    }
+}
+
+#[test]
+fn waiting_for_another_job_is_not_a_slow_command() {
+    for line in [
+        "until grep -q done log; do sleep 5; done; cat log",
+        "while pgrep -f 'cargo test'; do sleep 5; done; make report",
+        "sleep 90; make report",
+        "gh run watch 123 --exit-status; gh run view 123",
+        "cat a.txt; sed -n 1,5p b.txt",
+    ] {
+        let m = Machine::new();
+        m.twice(|t| {
+            for _ in 0..3 {
+                t.bash(line, 100, "ok");
+            }
+        });
+        assert!(m.findings(RuleId::SlowCommand).is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn a_slow_commit_is_the_work_of_its_hooks() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for _ in 0..3 {
+            t.bash("git add -A && git commit -qm x && git log -1", 100, "ok");
+        }
+    });
+    let f = m.finding(RuleId::SlowCommand);
+    assert_eq!(f.title, "Speed up the hooks of `git commit`");
+    assert_eq!(f.fix.kind, FixKind::Check);
+    assert!(f.fix.diff.is_empty());
+}
+
+#[test]
 fn quick_background_or_abandoned_commands_are_fine() {
     let m = Machine::new();
     m.twice(|t| {
@@ -339,6 +437,34 @@ fn an_expired_cache_a_small_context_and_a_compaction_are_fine() {
         t.record(json!({"type": "system", "subtype": "compact_boundary"}));
         t.wait(10).call_with((0, 10, 0, 19_000), text());
         t.wait(10).call_with((0, 10, 0, 19_500), text());
+    });
+    assert!(m.findings(RuleId::CacheBreak).is_empty());
+}
+
+#[test]
+fn a_cache_lost_after_a_usage_limit_is_fine() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.call_with((0, 10, 0, 50_000), text());
+        t.record(
+            json!({"type": "assistant", "isApiErrorMessage": true, "error": "rate_limit",
+            "message": {"id": "limit", "role": "assistant", "model": "<synthetic>",
+                "content": [{"type": "text", "text": "You've hit your 5-hour limit"}]}}),
+        );
+        t.wait(30).call_with((0, 10, 10_000, 41_000), text());
+    });
+    assert!(m.findings(RuleId::CacheBreak).is_empty());
+}
+
+#[test]
+fn a_cache_expires_from_when_the_last_request_was_sent() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.call_with((0, 10, 0, 1000), text());
+        t.prompt("go on");
+        // The answer took 20 s, then 290 s passed: 310 s since the cache was used.
+        t.wait(20).call_with((0, 10, 1000, 50_000), text());
+        t.wait(290).call_with((0, 10, 10_000, 41_000), text());
     });
     assert!(m.findings(RuleId::CacheBreak).is_empty());
 }

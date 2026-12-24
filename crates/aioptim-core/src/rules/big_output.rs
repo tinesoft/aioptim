@@ -1,4 +1,5 @@
-//! Big output: one tool result is over 10k tokens. Whole-file reads are left to the read rules.
+//! Big output: one tool result is over 10k tokens. Whole-file reads are left to the
+//! read rules, and so are commands that only show files or diffs: the model asked for that text.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -12,11 +13,7 @@ const KEEP: u64 = 1_000;
 
 fn subject(tool: &ToolCall) -> Option<String> {
     match tool.kind {
-        ToolKind::Shell => tool
-            .command
-            .as_deref()
-            .map(command::key)
-            .filter(|k| !k.is_empty()),
+        ToolKind::Shell => tool.command.as_deref().and_then(command::worker),
         ToolKind::Search | ToolKind::Mcp | ToolKind::Other => Some(tool.name.clone()),
         ToolKind::Read | ToolKind::Edit | ToolKind::Subagent => None,
     }

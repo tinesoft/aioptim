@@ -82,12 +82,12 @@ There are 28 offline rules in four groups, plus four judgements only the LLM ret
 | Rule | Fires when | Usual fix |
 | --- | --- | --- |
 | Re-read | The same file range is read 3+ times in a session, unchanged | Pointer |
-| Big output | One tool result is over 10k tokens | Quieter command |
+| Big output | One tool result is over 10k tokens, and the command does more than show files or diffs (always “possible” for MCP tools) | Quieter command |
 | Whole read | A file over 1,500 lines is read whole | Rule: search first |
 | Unused MCP | A configured server is never called in 10+ sessions | Remove from config |
 | Unused skill | A skill, agent or command is never used in 10+ sessions | Make it manual only |
 | Cache gap | The cached context is written again after an idle pause | Habit |
-| Cache break | The cached context is written again with no pause, such as after a model change | Habit |
+| Cache break | The cached context is written again with no pause, such as after a model change, but not after a usage limit | Habit |
 | Marathon | Over 150k tokens of context are carried into an unrelated task | Habit |
 | Oversized model | A costly model does short, simple sessions (always “possible”) | Default model setting |
 | Costly subagent | A subagent repeats its parent’s reads, or uses 20 times more tokens than it returns | Rule |
@@ -100,7 +100,7 @@ There are 28 offline rules in four groups, plus four judgements only the LLM ret
 | Retry loop | The same command fails 3+ times with the same error | Check or script |
 | Edit and revert | A file goes back to an earlier version 2+ times | Pointer to the constraint |
 | Empty search | 5+ searches in a session find nothing | Pointer |
-| Slow command | A command over 60 seconds runs 3+ times in a session | Narrower command |
+| Slow command | A command over 60 seconds runs 3+ times in a session. It is named after the first part of the line that does real work; waiting for another job does not count | Narrower command, or a quicker Git hook |
 | Serial calls | 4+ independent read-only calls run one by one | Rule |
 | Approval wait | The same harmless command waits for permission in 5+ sessions | Permission setting |
 
@@ -143,6 +143,7 @@ Tokens are weighted by price, because a cached token costs far less than a fresh
 ```
 
 - **Content that enters the context** is charged once when written, then again as a cache read on every later turn until the session ends or compacts. This is why one large output early in a session is expensive.
+- **The size of a tool result** is not recorded, so it is estimated at 2.4 characters per token, as measured on real Claude Code sessions.
 - **Time** is active time: the length of a command or a model turn. Gaps while the user is away do not count.
 - **Impact** is the larger of two shares: the finding’s share of the project’s weighted tokens, and its share of active time. 5% or more is high, 2.5% or more is medium, the rest is low.
 - **The cost of a fix** is subtracted from its saving. A new line in an always-loaded file costs its tokens in every session.
@@ -272,4 +273,4 @@ Steps 1 to 3 give a usable command line tool. That is the point to run it on you
 
 Still to do:
 
-- [ ] Run steps 1 to 3 on a real machine, and note which findings are wrong
+- [x] Run steps 1 to 3 on a real machine, and note which findings are wrong: see [ticket 01](issues/01-tune-the-first-rules.md)

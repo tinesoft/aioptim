@@ -215,7 +215,9 @@ impl Transcript {
         match str_at(v, "type") {
             Some("assistant") => {
                 self.seen(v, ts);
-                if let Some(message) = v.get("message") {
+                if str_at(v, "error") == Some("rate_limit") {
+                    self.events.push(Event::LimitReached { ts });
+                } else if let Some(message) = v.get("message") {
                     self.assistant(message, ts);
                 }
             }

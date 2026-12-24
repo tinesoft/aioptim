@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Utc};
+
 use super::{Hit, RuleId, Timeline, Waste};
 use crate::model::{Call, Event};
 
@@ -16,22 +18,27 @@ pub(super) const NO_CAUSE: &str = "no recorded cause";
 
 pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
     let mut found: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
-    let mut last: Option<&Call> = None;
+    // The last call, and when it was sent: right after the event before it.
+    let mut last: Option<(&Call, Option<DateTime<Utc>>)> = None;
+    let mut before = None;
     for event in t.events {
         match event {
-            Event::Compaction { .. } => last = None,
+            // A cache lost while the user waits for a limit to reset is not theirs to fix.
+            Event::Compaction { .. } | Event::LimitReached { .. } => last = None,
             Event::Call(call) => {
-                if let Some((cause, tokens)) = last.and_then(|before| lost(before, call)) {
+                if let Some((cause, tokens)) = last.and_then(|(prev, sent)| lost(prev, sent, call))
+                {
                     let (count, sum) = found.entry(cause).or_default();
                     *count += 1;
                     *sum += tokens;
                 }
                 if call.usage.is_some() {
-                    last = Some(call);
+                    last = Some((call, before.or(call.ts)));
                 }
             }
             _ => {}
         }
+        before = before.max(event.ts());
     }
     found
         .into_iter()
@@ -50,15 +57,16 @@ pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
         .collect()
 }
 
-/// Why and how much of `before`'s context `call` had to write again.
-fn lost(before: &Call, call: &Call) -> Option<(&'static str, u64)> {
+/// Why and how much of `before`'s context `call` had to write again. The cache lives from when
+/// `before` was sent, not from when its answer ended.
+fn lost(before: &Call, sent: Option<DateTime<Utc>>, call: &Call) -> Option<(&'static str, u64)> {
     let (a, b) = (before.usage?, call.usage?);
     let context = a.context();
     if context < MIN_CONTEXT || b.cache_read * 2 >= context {
         return None;
     }
     // Without times there is no telling a break from an expired cache.
-    let idle = (call.ts? - before.ts?).num_seconds();
+    let idle = (call.ts? - sent?).num_seconds();
     let kept = if a.cache_write_1h > 0 {
         LONG_CACHE_SECS
     } else {
