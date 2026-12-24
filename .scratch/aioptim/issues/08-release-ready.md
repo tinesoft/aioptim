@@ -6,7 +6,7 @@ See the [spec](../spec.md).
 
 **Blocked by:** 04, 05, 06
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] README screenshots drawn by the real UI
 - [x] `pnpm release:dry` and the npm smoke test pass
