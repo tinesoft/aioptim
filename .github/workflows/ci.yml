@@ -35,6 +35,10 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      # Every copy of the binary carries the licences of the crates in it.
+      - name: Check THIRD_PARTY_NOTICES.md lists every crate
+        run: node tools/scripts/third-party.mjs --check
+
       - name: Cache cargo
         uses: actions/cache@v4
         with:
