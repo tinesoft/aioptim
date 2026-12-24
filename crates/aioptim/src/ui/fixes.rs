@@ -4,9 +4,7 @@ use aioptim_core::{FixKind, LineChange};
 use ratatui::crossterm::event::KeyCode;
 
 use super::canvas::{clip, width, Canvas, Rect};
-use super::{
-    category, diff_row, diff_rows, doubt, impact, kind, paragraph, percent, position, rule,
-};
+use super::{category, diff_row, diff_rows, doubt, impact, paragraph, percent, position, rule};
 use super::{scrolled, strip, DiffRow};
 use crate::app::{App, Click, Pane, CATEGORIES};
 use crate::text::{plural, time};
@@ -163,8 +161,8 @@ fn fixes(c: &mut Canvas, app: &App, b: Rect) {
         x += c.text(x, y + 1, &what, fg, None, false);
         let how = match (&f.fix.target, f.fix.kind) {
             (_, FixKind::Habit) => " · a habit, no file".to_owned(),
-            (Some(target), k) => format!(" · {} in {target}", kind(k)),
-            (None, k) => format!(" · {}, a task to copy", kind(k)),
+            (Some(target), k) => format!(" · {} in {target}", k.name()),
+            (None, k) => format!(" · {}, a task to copy", k.name()),
         };
         let (doubt, doubt_fg) = doubt(f, &p);
         let how = clip(&how, minutes - x - width(doubt) + 1);

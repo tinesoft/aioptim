@@ -34,41 +34,49 @@ pub struct HarnessInfo {
     pub code: &'static str,
     pub name: &'static str,
     pub tier: Tier,
+    /// What its sessions record, in a few words.
+    pub records: &'static str,
 }
 
 macro_rules! harnesses {
-    ($($id:ident $code:literal $name:literal $tier:ident,)*) => {
+    ($($id:ident $code:literal $name:literal $tier:ident $records:literal,)*) => {
         /// A harness, identified by its fixed 3-letter code (the same as in aigrep).
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
         #[serde(rename_all = "lowercase")]
         pub enum HarnessId { $($id,)* }
 
         static HARNESSES: &[HarnessInfo] = &[
-            $(HarnessInfo { id: HarnessId::$id, code: $code, name: $name, tier: Tier::$tier },)*
+            $(HarnessInfo {
+                id: HarnessId::$id,
+                code: $code,
+                name: $name,
+                tier: Tier::$tier,
+                records: $records,
+            },)*
         ];
     };
 }
 
 harnesses! {
-    Cla "cla" "Claude Code" Full,
-    Cdx "cdx" "Codex CLI" Full,
-    Opc "opc" "opencode" Full,
-    Kil "kil" "Kilo Code" Tokens,
-    Qwn "qwn" "Qwen Code" Tokens,
-    Gse "gse" "goose" Tokens,
-    Fdr "fdr" "Factory Droid" Tokens,
-    Cln "cln" "Cline" Tokens,
-    Cnt "cnt" "Continue" Tokens,
-    Cur "cur" "Cursor" Tokens,
-    Cpv "cpv" "Copilot VS Code" Tokens,
-    Cpc "cpc" "Copilot CLI" Tokens,
-    Grk "grk" "Grok Build" Tokens,
-    Vib "vib" "Vibe" Tokens,
-    Kir "kir" "Kiro" Behaviour,
-    Agy "agy" "Antigravity" Tokens,
-    Zed "zed" "Zed" Tokens,
-    Dvn "dvn" "Devin" Tokens,
-    Aid "aid" "Aider" Tokens,
+    Cla "cla" "Claude Code" Full "tokens · cache · errors · timing",
+    Cdx "cdx" "Codex CLI" Full "tokens · cache · errors · timing",
+    Opc "opc" "opencode" Full "tokens · cache · errors · timing",
+    Kil "kil" "Kilo Code" Tokens "tokens · errors",
+    Qwn "qwn" "Qwen Code" Tokens "tokens · errors",
+    Gse "gse" "goose" Tokens "tokens · errors",
+    Fdr "fdr" "Factory Droid" Tokens "tokens per session · errors",
+    Cln "cln" "Cline" Tokens "tokens · errors",
+    Cnt "cnt" "Continue" Tokens "tokens (CLI only) · no message times",
+    Cur "cur" "Cursor" Tokens "tokens (older editors only) · errors",
+    Cpv "cpv" "Copilot VS Code" Tokens "tokens · timing · exit codes",
+    Cpc "cpc" "Copilot CLI" Tokens "tokens · cache · errors · timing",
+    Grk "grk" "Grok Build" Tokens "tokens per turn · errors · timing",
+    Vib "vib" "Vibe" Tokens "tokens per session · errors · tool timing",
+    Kir "kir" "Kiro" Behaviour "tool calls · errors",
+    Agy "agy" "Antigravity" Tokens "tokens · cache · errors · timing",
+    Zed "zed" "Zed" Tokens "tokens per session · errors",
+    Dvn "dvn" "Devin" Tokens "tokens · cache · timing · no exit codes",
+    Aid "aid" "Aider" Tokens "tokens (rounded) · edits · no message times",
 }
 
 impl HarnessId {

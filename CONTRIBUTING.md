@@ -219,10 +219,13 @@ models that term (a test rig is not a `Harness`).
    A rule about the setup (agent files, add-ons, hooks, CI) goes in `findings/setup_rules.rs`. It reads
    the files as they are now, and asks the sessions what they used through facts (ADR 0005).
 3. Add its `RuleId`, and its place in `rules::detect`. A tool call belongs to the first rule that
-   claims it (ADR 0003).
+   claims it (ADR 0003). Say in `Hit::text` or `Hit::context` which tokens it counts, so that totals
+   count them once.
 4. Add its title, its reason and its fix in `findings/describe.rs`. Prefer a check over a line in an agent
    file: the line costs tokens in every session, which is taken off the saving. Write a line as one
-   positive instruction. Give the change as `Edit`s; without any, the fix becomes a brief.
+   positive instruction. Give the change as `Edit`s; without any, the fix becomes a brief. When the fix is a line, add to `stronger` the check that
+   replaces it if it doesn't help. Say in `unit` (`findings/measure.rs`) what the rule counts, for before
+   and after.
 5. Test it in the `tests/rules*.rs` file of its group: a session that fires it, one just under its limit, and one that must
    stay silent. If the rule can be wrong, make the finding `possible` and say why.
 6. Add it to the README's table of rules. A test checks that it is there.
@@ -232,13 +235,15 @@ models that term (a test rig is not a `Harness`).
 
 1. Read its notes in `.scratch/aioptim/research/`. They were written for aigrep, so check on a real
    session where tokens, errors, times and line ranges are, and add what you find.
-2. Add an adapter in `crates/aioptim-core/src/adapters/`: `discover` (the store files) and `read`
+2. Add its row to `harnesses!` in `crates/aioptim-core/src/model.rs`: its code, name and tier, and what
+   its sessions record, as Sources shows it.
+3. Add an adapter in `crates/aioptim-core/src/adapters/`: `discover` (the store files) and `read`
    (sessions as ordered calls and tool calls). Register it in `REGISTRY`.
-3. Leave a field empty when the harness doesn't record it. Never guess.
-4. Test it on a fake home, next to the Claude Code tests.
-5. Fill in its row of the README's harness table: whether it was checked on real sessions, and what it
+4. Leave a field empty when the harness doesn't record it. Never guess.
+5. Test it on a fake home, next to the Claude Code tests.
+6. Fill in its row of the README's harness table: whether it was checked on real sessions, and what it
    doesn't record. A test compares the table's tiers with the code.
-6. Add the harness to `tools/scripts/count-tokens.mjs` and run it on real sessions, as its header
+7. Add the harness to `tools/scripts/count-tokens.mjs` and run it on real sessions, as its header
    shows. It counts the store's tokens without the adapter and must give the same numbers.
 
 An adapter only reads: it never writes to, locks or migrates a harness's store. SQLite stores

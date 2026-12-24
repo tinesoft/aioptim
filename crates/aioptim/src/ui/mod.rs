@@ -19,7 +19,7 @@ mod splash;
 
 use std::cell::Cell;
 
-use aioptim_core::{Finding, FixKind, Group, Impact, RuleId, Verdict};
+use aioptim_core::{Finding, Group, Impact, RuleId, Verdict};
 use chrono::{DateTime, Local, Utc};
 use ratatui::style::Color;
 use ratatui::Frame;
@@ -80,13 +80,14 @@ fn category(group: Group, p: &Palette) -> (&'static str, &'static str, Color) {
     }
 }
 
-/// The mark, name and colour of an impact.
+/// The mark, short name and colour of an impact.
 fn impact(impact: Impact, p: &Palette) -> (&'static str, &'static str, Color) {
+    let (mark, name) = crate::text::impact(impact);
     match impact {
-        Impact::High => ("▲", "high", p.bad),
-        Impact::Medium => ("■", "med", p.warn),
-        Impact::Low => ("▪", "low", p.dim),
-        Impact::Unknown => ("·", "n/a", p.faint),
+        Impact::High => (mark, name, p.bad),
+        Impact::Medium => (mark, "med", p.warn),
+        Impact::Low => (mark, name, p.dim),
+        Impact::Unknown => (mark, "n/a", p.faint),
     }
 }
 
@@ -98,17 +99,6 @@ fn doubt(f: &Finding, p: &Palette) -> (&'static str, Color) {
         Some(Verdict::Dismissed { .. }) => (" · dismissed by the retro", p.dim),
         None if f.possible.is_some() => (" · possible", p.warn),
         None => ("", p.dim),
-    }
-}
-
-fn kind(kind: FixKind) -> &'static str {
-    match kind {
-        FixKind::Check => "check",
-        FixKind::Config => "config",
-        FixKind::Pointer => "pointer",
-        FixKind::Skill => "skill",
-        FixKind::Rule => "rule",
-        FixKind::Habit => "habit",
     }
 }
 

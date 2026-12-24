@@ -16,7 +16,7 @@ use crate::Result;
 /// How far back "before" goes.
 const DAYS_BEFORE: i64 = 30;
 /// Sessions it takes after a fix to say something.
-const ENOUGH: u32 = 10;
+pub const ENOUGH_SESSIONS: u32 = 10;
 /// A smaller change of the rate is no change.
 const MOVED: f64 = 0.2;
 /// Values that a trend is cut down to, on each side.
@@ -58,7 +58,7 @@ pub struct AppliedFix {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FixResult {
-    /// Fewer than 10 sessions since the fix.
+    /// Fewer than [`ENOUGH_SESSIONS`] since the fix.
     TooEarly,
     /// The retro found the problem and no rule counts it, or no session from the 30 days before the
     /// fix shows it, so there is nothing to compare with.
@@ -122,7 +122,7 @@ pub(super) fn measure(
             .iter()
             .filter(|w| w.updated >= since)
             .partition(|w| w.started >= record.applied);
-        let mut early = (after.len() as u32) < ENOUGH || about.rule.is_retro();
+        let mut early = (after.len() as u32) < ENOUGH_SESSIONS || about.rule.is_retro();
         let (rate_before, rate_after);
         let (mut trend_before, mut trend_after) = (vec![], vec![]);
         if about.rule.reads_setup() {
@@ -263,6 +263,20 @@ fn unit(rule: RuleId) -> &'static str {
         RuleId::ApprovalWait => "waits",
         RuleId::RepeatedCorrection => "corrections",
         RuleId::RepeatedContext => "pastes",
-        _ => "times",
+        // A problem of the setup is there or not. What a retro finds is not counted.
+        RuleId::UnusedMcp
+        | RuleId::UnusedSkill
+        | RuleId::Sprawl
+        | RuleId::Duplicate
+        | RuleId::CachedLookup
+        | RuleId::StaleLine
+        | RuleId::BareProhibition
+        | RuleId::UnreadPointer
+        | RuleId::NoGuardrail
+        | RuleId::BrokenGuardrail
+        | RuleId::NoOp
+        | RuleId::CodingStandard
+        | RuleId::MissingAccess
+        | RuleId::VagueStart => "times",
     }
 }

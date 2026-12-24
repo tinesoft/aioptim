@@ -26,7 +26,7 @@ pub use error::{Error, Result};
 pub use findings::{
     is_retro_folder, Activity, AppliedFix, Evidence, Filter, Finding, FixResult, HarnessSpend,
     Impact, ProjectReport, ProjectSpend, Report, Retro, RetroEstimate, RetroRequest, Saving,
-    SessionReport, Spend, Verdict, RETRO_FOLDER,
+    SessionReport, Spend, Verdict, ENOUGH_SESSIONS, RETRO_FOLDER,
 };
 pub use fix::{Change, Edit, Fix, FixKind, LineChange};
 pub use model::{HarnessId, HarnessInfo, Tier};

@@ -1,6 +1,6 @@
 //! Before and after: whether the fixes that were applied work.
 
-use aioptim_core::{AppliedFix, FixKind, FixResult};
+use aioptim_core::{AppliedFix, FixKind, FixResult, ENOUGH_SESSIONS};
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Color;
 
@@ -8,9 +8,6 @@ use super::canvas::{clip, Canvas, Rect};
 use super::{day, paragraph, position, scrolled, strip};
 use crate::app::{App, Click};
 use crate::theme::Palette;
-
-/// Sessions it takes to compare, as the spec has it.
-const ENOUGH: u32 = 10;
 
 pub(super) fn draw(c: &mut Canvas, app: &App) {
     strip(c, app);
@@ -147,7 +144,7 @@ fn trend(c: &mut Canvas, app: &App, a: &AppliedFix, b: Rect) {
         let since = format!("after {}", day(a.applied));
         c.text(right, b.y + 2, &since, p.dim, None, false);
         if a.after.is_none() {
-            let text = format!("needs {ENOUGH} sessions, has {}", a.sessions);
+            let text = format!("needs {ENOUGH_SESSIONS} sessions, has {}", a.sessions);
             c.text(right, b.y + 3, &text, p.dim, None, false);
         }
     }
@@ -157,9 +154,10 @@ fn trend(c: &mut Canvas, app: &App, a: &AppliedFix, b: Rect) {
     c.text(x, b.y + 3, &text, fg, None, true);
     let habit = a.kind == FixKind::Habit;
     let text = match a.result {
-        FixResult::TooEarly => {
-            "There are not enough sessions since the fix to compare. The result shows after 10."
-        }
+        FixResult::TooEarly => &format!(
+            "There are not enough sessions since the fix to compare. The result shows after \
+             {ENOUGH_SESSIONS}."
+        ),
         FixResult::NotMeasured if a.rule.is_retro() => {
             "Run another retro to see whether it still finds this."
         }

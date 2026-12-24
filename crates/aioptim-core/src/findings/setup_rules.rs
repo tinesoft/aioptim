@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::describe::{by_hand, written};
+use super::describe::{by_hand, written, PLACES, WORKING};
 use super::total::Claim;
 use super::{evidence, main_model, roots, weigh, Finding, Said, Scope, Seen, EVIDENCE};
 use crate::db::finding_hash;
@@ -664,7 +664,7 @@ impl<'a> Scope<'a> {
                     FixKind::Pointer,
                     "Say what the doc answers, and when to read it.",
                 )
-                .line(Some(&file.name), "Where things are", line),
+                .line(Some(&file.name), PLACES, line),
             };
             let found = self.setup_finding(RuleId::UnreadPointer, &doc, said, seen, "not opened");
             out.extend(found.map(|mut f| {
@@ -866,7 +866,7 @@ impl<'a> Scope<'a> {
             possible: Some("A subagent may need the whole file for a task of its own."),
             fix: self.agent_line(
                 Fix::new(FixKind::Rule, "Put what is known in the subagent's task."),
-                "Working in this repo",
+                WORKING,
                 line,
                 &seen,
             ),

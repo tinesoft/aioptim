@@ -13,8 +13,8 @@ use crate::setup::guardrails::{self, Guardrails};
 use crate::setup::{self, addons};
 
 const COMMANDS: &str = "Commands";
-const PLACES: &str = "Where things are";
-const WORKING: &str = "Working in this repo";
+pub(super) const PLACES: &str = "Where things are";
+pub(super) const WORKING: &str = "Working in this repo";
 
 /// The title, the reason, and why it may be wrong.
 pub(super) fn describe(hit: &Hit, scope: &Scope) -> (String, String, Option<&'static str>) {
@@ -157,21 +157,8 @@ pub(super) fn describe(hit: &Hit, scope: &Scope) -> (String, String, Option<&'st
             "The same block of 10 or more lines is pasted into several sessions.".to_owned(),
             None,
         ),
-        // These come from the setup or the retro, not from hits.
-        RuleId::UnusedMcp
-        | RuleId::UnusedSkill
-        | RuleId::Sprawl
-        | RuleId::Duplicate
-        | RuleId::CachedLookup
-        | RuleId::StaleLine
-        | RuleId::BareProhibition
-        | RuleId::UnreadPointer
-        | RuleId::NoGuardrail
-        | RuleId::BrokenGuardrail
-        | RuleId::NoOp
-        | RuleId::CodingStandard
-        | RuleId::MissingAccess
-        | RuleId::VagueStart => (String::new(), String::new(), None),
+        // The others come from the setup or the retro, which say it themselves.
+        _ => (String::new(), String::new(), None),
     }
 }
 
@@ -318,20 +305,7 @@ pub(super) fn fix(hit: &Hit, scope: &Scope, seen: &[Seen]) -> Option<Fix> {
             "Save the text as a skill, or as a doc with a line that says when to read it. It then \
              loads only when it is needed.",
         ),
-        RuleId::UnusedMcp
-        | RuleId::UnusedSkill
-        | RuleId::Sprawl
-        | RuleId::Duplicate
-        | RuleId::CachedLookup
-        | RuleId::StaleLine
-        | RuleId::BareProhibition
-        | RuleId::UnreadPointer
-        | RuleId::NoGuardrail
-        | RuleId::BrokenGuardrail
-        | RuleId::NoOp
-        | RuleId::CodingStandard
-        | RuleId::MissingAccess
-        | RuleId::VagueStart => return None,
+        _ => return None,
     })
 }
 

@@ -29,7 +29,7 @@ mod spend;
 mod total;
 
 use describe::{describe, fix, stronger};
-pub use measure::{AppliedFix, FixResult};
+pub use measure::{AppliedFix, FixResult, ENOUGH_SESSIONS};
 pub(crate) use retro::{estimate_retro, finish_retro, last_retro, prepare_retro};
 pub use retro::{is_retro_folder, Retro, RetroEstimate, RetroRequest, Verdict, RETRO_FOLDER};
 pub(crate) use sessions::sessions;
@@ -96,6 +96,18 @@ pub enum Impact {
     Low,
     /// Neither tokens nor times are recorded.
     Unknown,
+}
+
+impl Impact {
+    /// `medium`, as JSON spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Impact::High => "high",
+            Impact::Medium => "medium",
+            Impact::Low => "low",
+            Impact::Unknown => "unknown",
+        }
+    }
 }
 
 /// What a fix would have avoided in the window.

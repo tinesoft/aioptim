@@ -13,7 +13,7 @@ use aioptim_core::{AppliedFix, Env, Finding, Impact, LineChange, ProjectReport, 
 use chrono::{DateTime, Local, Utc};
 use serde_json::{json, Value};
 
-use crate::text::{dollars, kind, outcome, plural, time, tokens};
+use crate::text::{dollars, outcome, plural, time, tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Format {
@@ -157,13 +157,11 @@ impl Report {
     /// What is said below a finding's title.
     fn about(&self, f: &Finding) -> String {
         let impact = match f.impact {
-            Impact::High => "high impact",
-            Impact::Medium => "medium impact",
-            Impact::Low => "low impact",
-            Impact::Unknown => "impact unknown",
+            Impact::Unknown => "impact unknown".to_owned(),
+            impact => format!("{} impact", impact.name()),
         };
         let mut facts = vec![
-            impact.to_owned(),
+            impact,
             f.rule.name().to_owned(),
             plural(f.sessions, "session"),
         ];
@@ -193,7 +191,7 @@ impl Report {
         let target = target.map_or(String::new(), |t| format!(" in {t}"));
         out.push(format!(
             "Fix ({}{target}): {}",
-            kind(f.fix.kind),
+            f.fix.kind.name(),
             f.fix.text
         ));
         out

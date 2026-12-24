@@ -22,6 +22,20 @@ pub enum FixKind {
     Habit,
 }
 
+impl FixKind {
+    /// `pointer`, as JSON spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            FixKind::Check => "check",
+            FixKind::Config => "config",
+            FixKind::Pointer => "pointer",
+            FixKind::Skill => "skill",
+            FixKind::Rule => "rule",
+            FixKind::Habit => "habit",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Fix {
     pub kind: FixKind,

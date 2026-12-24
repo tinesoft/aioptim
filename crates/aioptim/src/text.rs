@@ -6,7 +6,7 @@ use std::path::Path;
 use aioptim_core::{
     AppliedFix, DiffLine, Env, FileChange, FileDiff, Finding, FixKind, FixResult, HarnessId,
     Impact, LaterEdits, LineChange, Preview, ProjectReport, Report, Retro, RetroEstimate,
-    RetroRequest, SourceReport, UndoPreview, Verdict,
+    RetroRequest, SourceReport, UndoPreview, Verdict, ENOUGH_SESSIONS,
 };
 use chrono::Local;
 
@@ -149,11 +149,15 @@ fn project(out: &mut dyn Write, name: &str, p: &ProjectReport, s: Style) -> io::
 }
 
 fn finding(out: &mut dyn Write, f: &Finding, s: Style) -> io::Result<()> {
+    let (mark, name) = impact(f.impact);
+    let label = match f.impact {
+        Impact::Unknown => format!("{mark} {:<6}", "-"),
+        _ => format!("{mark} {name:<6}"),
+    };
     let impact = match f.impact {
-        Impact::High => s.bad("▲ high  "),
-        Impact::Medium => s.accent("■ medium"),
-        Impact::Low => s.dim("▪ low   "),
-        Impact::Unknown => s.dim("· -     "),
+        Impact::High => s.bad(&label),
+        Impact::Medium => s.accent(&label),
+        Impact::Low | Impact::Unknown => s.dim(&label),
     };
     writeln!(out, "  {impact}  {}", s.bold(&safe(&f.title)))?;
     const PAD: &str = "            ";
@@ -189,7 +193,7 @@ fn finding(out: &mut dyn Write, f: &Finding, s: Style) -> io::Result<()> {
         let when = a.applied.with_timezone(&Local).format("%Y-%m-%d");
         writeln!(out, "{PAD}The fix of {when} didn't help: {}.", outcome(a))?;
     }
-    let kind = kind(f.fix.kind);
+    let kind = f.fix.kind.name();
     let target = match &f.fix.target {
         Some(t) => format!("{kind} in {t}"),
         None => kind.to_owned(),
@@ -233,15 +237,15 @@ fn finding(out: &mut dyn Write, f: &Finding, s: Style) -> io::Result<()> {
     writeln!(out)
 }
 
-pub(crate) fn kind(kind: FixKind) -> &'static str {
-    match kind {
-        FixKind::Check => "check",
-        FixKind::Config => "config",
-        FixKind::Skill => "skill",
-        FixKind::Pointer => "pointer",
-        FixKind::Rule => "rule",
-        FixKind::Habit => "habit",
-    }
+/// The mark and the name of an impact.
+pub(crate) fn impact(impact: Impact) -> (&'static str, &'static str) {
+    let mark = match impact {
+        Impact::High => "▲",
+        Impact::Medium => "■",
+        Impact::Low => "▪",
+        Impact::Unknown => "·",
+    };
+    (mark, impact.name())
 }
 
 /// `4.0 re-reads a session before, 1.2 after (70% lower)`.
@@ -256,8 +260,8 @@ pub(crate) fn outcome(a: &AppliedFix) -> String {
     let before = format!("{:.1} {} a session before", a.before, a.unit);
     let Some(after) = a.after else {
         return format!(
-            "{before}; too early to say ({} of 10 sessions)",
-            a.sessions.min(10)
+            "{before}; too early to say ({} of {ENOUGH_SESSIONS} sessions)",
+            a.sessions.min(ENOUGH_SESSIONS)
         );
     };
     let moved = || ((after / a.before - 1.0).abs() * 100.0).round();
@@ -278,7 +282,7 @@ pub(crate) fn fix(out: &mut dyn Write, f: &Finding, s: Style) -> io::Result<()> 
     if let Some(why) = f.possible {
         writeln!(out, "{why}")?;
     }
-    let kind = kind(f.fix.kind);
+    let kind = f.fix.kind.name();
     writeln!(
         out,
         "\n{} {}\n",
@@ -384,7 +388,7 @@ pub(crate) fn applied(
         writeln!(out, "{}  {}", s.accent(&a.id), s.bold(&safe(&a.title)))?;
         let what = match a.files.is_empty() {
             true => "habit".to_owned(),
-            false => format!("{} in {}", kind(a.kind), a.files.join(", ")),
+            false => format!("{} in {}", a.kind.name(), a.files.join(", ")),
         };
         writeln!(
             out,

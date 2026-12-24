@@ -1,30 +1,10 @@
 //! What each harness lets us see.
 
-use aioptim_core::{HarnessId, SourceReport, Tier};
+use aioptim_core::{SourceReport, Tier};
 
 use super::canvas::{clip, Canvas, Rect};
 use crate::app::{App, Click};
 use crate::text::plural;
-
-/// What the sessions of a harness record.
-fn records(h: HarnessId) -> &'static str {
-    use HarnessId::*;
-    match h {
-        Cla | Cdx | Opc => "tokens · cache · errors · timing",
-        Kil | Qwn | Gse | Cln => "tokens · errors",
-        Fdr | Zed => "tokens per session · errors",
-        Cnt => "tokens (CLI only) · no message times",
-        Cur => "tokens (older editors only) · errors",
-        Cpv => "tokens · timing · exit codes",
-        Cpc => "tokens · cache · errors · timing",
-        Grk => "tokens per turn · errors · timing",
-        Vib => "tokens per session · errors · tool timing",
-        Kir => "tool calls · errors",
-        Agy => "tokens · cache · errors · timing",
-        Dvn => "tokens · cache · timing · no exit codes",
-        Aid => "tokens (rounded) · edits · no message times",
-    }
-}
 
 fn count(s: &SourceReport) -> String {
     if s.sessions > 0 {
@@ -75,7 +55,7 @@ pub(super) fn draw(c: &mut Canvas, app: &App) {
                 let files = plural(s.problems.len() as u32, "file");
                 (format!("! {files} with a problem: {first}"), p.warn)
             }
-            None => (records(s.harness).to_owned(), p.dim),
+            None => (s.harness.info().records.to_owned(), p.dim),
         };
         c.text(66, y, &clip(&text, b.right() - 68), fg, None, false);
         c.reg(4, y, b.w - 2, 1, Click::Harness(i));
