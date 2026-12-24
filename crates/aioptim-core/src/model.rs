@@ -107,14 +107,66 @@ pub struct Session {
     pub updated: DateTime<Utc>,
     /// The session that started this one, for a subagent session.
     pub parent: Option<SessionKey>,
+    /// For a subagent session, the kind of subagent, as the harness names it.
+    pub subagent: Option<String>,
+    /// For a subagent session, the size of the answer its parent got.
+    pub returned_tokens: Option<u64>,
+    /// The add-ons the harness offered the model. Empty when it doesn't record them.
+    pub loaded: Vec<AddOn>,
+    /// The add-ons the model or the user used. `None` when the harness doesn't record it:
+    /// without that, "never used" can't be told from "not known".
+    pub used: Option<Vec<AddOn>>,
     pub events: Vec<Event>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AddOnKind {
+    Mcp,
+    /// A skill or a custom command.
+    Skill,
+    Subagent,
+}
+
+/// Something the user adds to a harness, by the name its config gives it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AddOn {
+    pub kind: AddOnKind,
+    pub name: String,
+}
+
+impl AddOn {
+    pub fn new(kind: AddOnKind, name: &str) -> AddOn {
+        // Tool names spell a server without its spaces and dots: `mcp__claude_ai_Docs__read`.
+        let name = match kind {
+            AddOnKind::Mcp => name
+                .chars()
+                .map(|c| match c {
+                    'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '-' => c,
+                    _ => '_',
+                })
+                .collect(),
+            _ => name.to_owned(),
+        };
+        AddOn { kind, name }
+    }
+
+    /// The server of an MCP tool named `mcp__server__tool`.
+    pub fn server_of(tool: &str) -> Option<AddOn> {
+        let (server, _) = tool.strip_prefix("mcp__")?.split_once("__")?;
+        Some(AddOn::new(AddOnKind::Mcp, server))
+    }
 }
 
 /// What happened in a session, in order.
 #[derive(Debug, Clone)]
 pub enum Event {
     /// The user wrote something.
-    Prompt { ts: Option<DateTime<Utc>> },
+    Prompt {
+        ts: Option<DateTime<Utc>>,
+        /// The user's own words, whole. `None` when another agent or the harness wrote them, as
+        /// in a subagent session, or when they aren't recorded.
+        text: Option<String>,
+    },
     /// One request to the model.
     Call(Call),
     /// One tool the model ran, with its result. It comes after the call that asked for it.
@@ -129,7 +181,7 @@ impl Event {
     /// When the event ended.
     pub fn ts(&self) -> Option<DateTime<Utc>> {
         match self {
-            Event::Prompt { ts } | Event::Compaction { ts } | Event::LimitReached { ts } => *ts,
+            Event::Prompt { ts, .. } | Event::Compaction { ts } | Event::LimitReached { ts } => *ts,
             Event::Call(c) => c.ts,
             Event::Tool(t) => t.ended.or(t.started),
         }
@@ -176,7 +228,7 @@ impl Usage {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ToolKind {
     Read,
     Search,
@@ -184,22 +236,25 @@ pub enum ToolKind {
     Shell,
     Mcp,
     Subagent,
+    #[default]
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Outcome {
     Ok,
     Failed,
     /// The user or the harness refused it, or the user stopped it.
     Rejected,
     /// No result was recorded.
+    #[default]
     Unknown,
 }
 
 /// The lines a read covered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum LineRange {
+    #[default]
     Whole,
     /// First and last line, from 1.
     Lines(u64, u64),
@@ -215,7 +270,30 @@ impl LineRange {
     }
 }
 
-#[derive(Debug, Clone)]
+/// What an edit replaced, as hashes, so an edit that undoes another can be recognised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replaced {
+    pub before: u64,
+    pub after: u64,
+}
+
+impl Replaced {
+    /// Give the text that was replaced and the new one: of the hunk, or of the whole file when
+    /// the tool writes it whole.
+    pub fn new(before: &str, after: &str) -> Replaced {
+        let hash = |text: &str| {
+            let mut first = [0; 8];
+            first.copy_from_slice(&blake3::hash(text.trim().as_bytes()).as_bytes()[..8]);
+            u64::from_le_bytes(first)
+        };
+        Replaced {
+            before: hash(before),
+            after: hash(after),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct ToolCall {
     pub name: String,
     pub kind: ToolKind,
@@ -223,6 +301,12 @@ pub struct ToolCall {
     pub file: Option<PathBuf>,
     /// For a read.
     pub range: LineRange,
+    /// For a read: how many lines the file has, not how many were read.
+    pub total_lines: Option<u64>,
+    /// For an edit: each text it replaced. Empty when the harness doesn't record both sides.
+    pub replaced: Vec<Replaced>,
+    /// A search that ran and found nothing.
+    pub found_nothing: bool,
     /// For a shell tool.
     pub command: Option<String>,
     /// Files a shell command changed, where the harness records them.
@@ -237,6 +321,9 @@ pub struct ToolCall {
     /// When it ran; when the model asked for it, if that is all the harness records.
     pub started: Option<DateTime<Utc>>,
     pub ended: Option<DateTime<Utc>>,
+    /// How long it waited for the user's permission, without the time other tools of the same
+    /// response took. `None` when the harness doesn't record when a tool started.
+    pub waited_ms: Option<u64>,
 }
 
 impl ToolCall {
@@ -245,16 +332,7 @@ impl ToolCall {
         ToolCall {
             name: name.into(),
             kind,
-            file: None,
-            range: LineRange::Whole,
-            command: None,
-            changed: vec![],
-            background: false,
-            output_tokens: 0,
-            outcome: Outcome::Unknown,
-            error: None,
-            started: None,
-            ended: None,
+            ..ToolCall::default()
         }
     }
 

@@ -13,8 +13,8 @@ use serde_json::Value;
 use super::common::{content_text, entries, first_line, parse_ts, records, str_at};
 use super::{Adapter, ReadFile, StoreFile};
 use crate::model::{
-    estimate_tokens, Call, Event, HarnessId, LineRange, Outcome, Session, SessionKey, ToolCall,
-    ToolKind, Usage,
+    estimate_tokens, AddOn, AddOnKind, Call, Event, HarnessId, LineRange, Outcome, Replaced,
+    Session, SessionKey, ToolCall, ToolKind, Usage,
 };
 use crate::Env;
 
@@ -65,6 +65,7 @@ impl Adapter for ClaudeCode {
             ..Transcript::default()
         };
         out.warnings.extend(records(&text, |v| t.record(v)));
+        t.measure_waits();
         // Metadata alone is not a session.
         let (Some(started), Some(updated)) = (t.first_ts, t.last_ts) else {
             return out;
@@ -82,7 +83,16 @@ impl Adapter for ClaudeCode {
             .and_then(first_cwd)
             .or(t.first_cwd)
             .map(PathBuf::from);
+        let subagent = parent.as_ref().and_then(|_| subagent_kind(&file.path));
+        t.loaded.sort();
+        t.loaded.dedup();
+        t.used.sort();
+        t.used.dedup();
         out.sessions.push(Session {
+            subagent,
+            returned_tokens: parent.as_ref().and(t.handed_back.or(t.last_text)),
+            loaded: t.loaded,
+            used: Some(t.used),
             key: key(stem(&file.path)),
             project,
             title: t.title.or(t.first_prompt),
@@ -123,6 +133,13 @@ fn parent_transcript(path: &Path) -> Option<PathBuf> {
     Some(parent.with_file_name(name))
 }
 
+/// The kind of a subagent, from the file beside its transcript.
+fn subagent_kind(path: &Path) -> Option<String> {
+    let meta = fs::read_to_string(path.with_extension("meta.json")).ok()?;
+    let meta: Value = serde_json::from_str(&meta).ok()?;
+    str_at(&meta, "agentType").map(str::to_owned)
+}
+
 /// The folder a session was started in.
 fn first_cwd(path: &Path) -> Option<String> {
     use std::io::{BufRead, BufReader};
@@ -150,6 +167,14 @@ struct Transcript {
     /// `tool_use` id to when it really started, after any wait for permission. Often written
     /// before the `tool_use` itself.
     started: HashMap<String, DateTime<Utc>>,
+    /// `tool_use` id to when the model asked for it.
+    asked: HashMap<String, DateTime<Utc>>,
+    loaded: Vec<AddOn>,
+    used: Vec<AddOn>,
+    /// Size of the last text the model wrote.
+    last_text: Option<u64>,
+    /// Size of the report a subagent sent with a tool, instead of its last text.
+    handed_back: Option<u64>,
 }
 
 impl Transcript {
@@ -186,12 +211,70 @@ impl Transcript {
                     }
                 }
             }
+            Some("attachment") => {
+                if let Some(a) = v.get("attachment") {
+                    self.attachment(a);
+                }
+            }
             Some("ai-title") => {
                 if let Some(t) = str_at(v, "aiTitle") {
                     self.title = Some(t.to_owned());
                 }
             }
             _ => {}
+        }
+    }
+
+    /// What Claude Code told the model it can use.
+    fn attachment(&mut self, a: &Value) {
+        let names = |key: &str| {
+            a.get(key)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+        };
+        match str_at(a, "type") {
+            Some("skill_listing") => self
+                .loaded
+                .extend(names("names").map(|n| AddOn::new(AddOnKind::Skill, n))),
+            Some("agent_listing_delta") => self
+                .loaded
+                .extend(names("addedTypes").map(|n| AddOn::new(AddOnKind::Subagent, n))),
+            Some("deferred_tools_delta") => {
+                for server in names("addedNames").filter_map(AddOn::server_of) {
+                    if self.loaded.last() != Some(&server) {
+                        self.loaded.push(server);
+                    }
+                }
+            }
+            Some("mcp_instructions_delta") => self
+                .loaded
+                .extend(names("addedNames").map(|n| AddOn::new(AddOnKind::Mcp, n))),
+            _ => {}
+        }
+    }
+
+    /// How long each tool waited before it ran. A tool that queues behind another one of the
+    /// same response isn't waiting for the user.
+    fn measure_waits(&mut self) {
+        let asked: HashMap<usize, DateTime<Utc>> = self
+            .started
+            .keys()
+            .filter_map(|id| Some((*self.tools.get(id)?, *self.asked.get(id)?)))
+            .collect();
+        let mut free: Option<DateTime<Utc>> = None;
+        for (i, event) in self.events.iter_mut().enumerate() {
+            match event {
+                Event::Tool(tool) => {
+                    if let (Some(&asked), Some(started)) = (asked.get(&i), tool.started) {
+                        let from = free.map_or(asked, |f| f.max(asked));
+                        tool.waited_ms = Some((started - from).num_milliseconds().max(0) as u64);
+                    }
+                    free = free.max(tool.ended);
+                }
+                _ => free = None,
+            }
         }
     }
 
@@ -247,8 +330,12 @@ impl Transcript {
             }
         }
         for block in blocks(message) {
-            if str_at(block, "type") == Some("tool_use") {
-                self.tool_use(block, ts);
+            match str_at(block, "type") {
+                Some("tool_use") => self.tool_use(block, ts),
+                Some("text") => {
+                    self.last_text = str_at(block, "text").map(estimate_tokens);
+                }
+                _ => {}
             }
         }
     }
@@ -274,7 +361,11 @@ impl Transcript {
                 )
             }
         };
+        self.use_of(name, input);
         self.tools.insert(id.to_owned(), self.events.len());
+        if let Some(ts) = ts {
+            self.asked.insert(id.to_owned(), ts);
+        }
         self.events.push(Event::Tool(ToolCall {
             name: name.to_owned(),
             kind,
@@ -290,20 +381,42 @@ impl Transcript {
             command: (kind == ToolKind::Shell)
                 .then(|| str_at(input, "command").map(str::to_owned))
                 .flatten(),
-            changed: vec![],
+            replaced: match (str_at(input, "old_string"), str_at(input, "new_string")) {
+                (Some(old), Some(new)) => vec![Replaced::new(old, new)],
+                // The old text comes with the result.
+                _ => str_at(input, "content")
+                    .filter(|_| name == "Write")
+                    .map(|new| Replaced::new("", new))
+                    .into_iter()
+                    .collect(),
+            },
             background: input.get("run_in_background").and_then(Value::as_bool) == Some(true),
-            output_tokens: 0,
-            outcome: Outcome::Unknown,
-            error: None,
             started: self.started.get(id).copied().or(ts),
-            ended: None,
+            ..ToolCall::default()
         }));
+    }
+
+    /// Notes the add-on a tool call uses, and the report a subagent hands back.
+    fn use_of(&mut self, name: &str, input: &Value) {
+        let used = match name {
+            "Skill" => str_at(input, "skill").map(|n| AddOn::new(AddOnKind::Skill, n)),
+            "Task" | "Agent" => {
+                str_at(input, "subagent_type").map(|n| AddOn::new(AddOnKind::Subagent, n))
+            }
+            "SubagentHandback" => {
+                self.handed_back = str_at(input, "message").map(estimate_tokens);
+                None
+            }
+            _ => AddOn::server_of(name),
+        };
+        self.used.extend(used);
     }
 
     fn user(&mut self, v: &Value, ts: Option<DateTime<Utc>>) {
         if v.get("isCompactSummary").and_then(Value::as_bool) == Some(true) {
             return self.compaction(ts);
         }
+        let origin = v.get("origin").and_then(|o| str_at(o, "kind"));
         let Some(message) = v.get("message") else {
             return;
         };
@@ -320,6 +433,14 @@ impl Transcript {
                 _ => {}
             }
         }
+        // The user started a skill or a command by its name.
+        if let Some((name, _)) = text
+            .as_deref()
+            .and_then(|t| t.split_once("<command-name>/"))
+            .and_then(|(_, rest)| rest.split_once("</command-name>"))
+        {
+            self.used.push(AddOn::new(AddOnKind::Skill, name.trim()));
+        }
         let meta = v.get("isMeta").and_then(Value::as_bool) == Some(true);
         let Some(text) = text.filter(|t| !meta && is_prompt(t)) else {
             return;
@@ -327,7 +448,13 @@ impl Transcript {
         if self.first_prompt.is_none() {
             self.first_prompt = first_line(&text);
         }
-        self.events.push(Event::Prompt { ts });
+        let own = !self.subagent
+            && origin.is_none_or(|o| o == "human")
+            && !text.trim_start().starts_with("<teammate-message");
+        self.events.push(Event::Prompt {
+            ts,
+            text: own.then_some(text),
+        });
     }
 
     fn tool_result(&mut self, block: &Value, result: Option<&Value>, ts: Option<DateTime<Utc>>) {
@@ -355,6 +482,24 @@ impl Transcript {
         } else {
             Outcome::Ok
         };
+        tool.found_nothing = match tool.kind {
+            ToolKind::Search => {
+                text.starts_with("No matches found") || text.starts_with("No files found")
+            }
+            ToolKind::Shell => {
+                result.and_then(|r| str_at(r, "returnCodeInterpretation"))
+                    == Some("No matches found")
+            }
+            _ => false,
+        };
+        if let (Some(old), [replaced]) = (
+            result
+                .filter(|_| tool.name == "Write")
+                .and_then(|r| str_at(r, "originalFile")),
+            tool.replaced.as_mut_slice(),
+        ) {
+            replaced.before = Replaced::new(old, "").before;
+        }
         // Files a shell command changed.
         if let Some(diff) = result.and_then(|r| r.get("bashEditDiff")) {
             tool.changed = ["changedFiles", "createdFiles", "deletedFiles"]
@@ -367,6 +512,7 @@ impl Transcript {
         // What was really read: a read without a range stops at the harness's own limit.
         let file = result.and_then(|r| r.get("file"));
         let number = |key: &str| file.and_then(|f| f.get(key)).and_then(Value::as_u64);
+        tool.total_lines = number("totalLines");
         if let (Some(from), Some(count)) = (number("startLine"), number("numLines")) {
             let whole = from <= 1 && number("totalLines").is_none_or(|total| count >= total);
             tool.range = if whole {
