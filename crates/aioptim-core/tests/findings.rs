@@ -330,6 +330,7 @@ fn sources_list_every_harness() {
             "Kiro",
             "Antigravity",
             "Zed",
+            "Devin",
             "Aider"
         ]
     );

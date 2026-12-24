@@ -21,6 +21,7 @@ mod continue_dev;
 mod copilot_cli;
 mod copilot_vscode;
 mod cursor;
+mod devin;
 mod events;
 mod factory_droid;
 mod goose;
@@ -191,6 +192,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &kiro::Kiro,
     &grok_build::GrokBuild,
     &aider::Aider,
+    &devin::Devin,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

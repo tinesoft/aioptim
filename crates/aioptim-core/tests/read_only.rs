@@ -13,6 +13,7 @@ use common::continue_dev;
 use common::copilot_cli;
 use common::copilot_vscode;
 use common::cursor::{self, Composer};
+use common::devin;
 use common::droid;
 use common::goose::{self, Recipe};
 use common::grok;
@@ -180,6 +181,14 @@ fn stores_and_projects_stay_untouched() {
         }
         chat.say().end(grok::MODEL).save(home);
     }
+    let database = devin::database(home);
+    for id in ["a", "b"] {
+        let mut chat = devin::Chat::new(id, &m.project());
+        for _ in 0..3 {
+            chat.tool("read", json!({"file_path": "r.rs"}), &output(5000));
+        }
+        chat.say().save(&database);
+    }
     let mut history = History::default();
     history.start(0).prompt("please").say("ok");
     history.save(&m.project());
@@ -212,6 +221,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Kir,
             HarnessId::Agy,
             HarnessId::Zed,
+            HarnessId::Dvn,
             HarnessId::Aid
         ]
     );

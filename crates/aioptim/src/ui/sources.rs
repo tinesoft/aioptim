@@ -21,7 +21,7 @@ fn records(h: HarnessId) -> &'static str {
         Vib => "tokens per session · errors · tool timing",
         Kir => "tool calls · errors",
         Agy => "tokens · cache · errors · timing",
-        Dvn => "tool calls",
+        Dvn => "tokens · cache · timing · no exit codes",
         Aid => "tokens (rounded) · edits · no message times",
     }
 }

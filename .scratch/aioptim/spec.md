@@ -228,11 +228,12 @@ The tier says which findings a harness can support. It comes from the fields not
 | Tier | Harnesses | Findings |
 | --- | --- | --- |
 | Full | Claude Code, Codex CLI, opencode | All, with token and time savings |
-| Tokens | Kilo Code, Qwen Code, goose, Factory Droid, Cline, Continue, Cursor, Copilot VS Code, Copilot CLI, Grok Build, Vibe, Antigravity, Zed, Aider | All that the recorded fields allow, with gaps shown |
-| Behaviour | Kiro, Devin | Wandering, steering and corrections, without token savings |
+| Tokens | Kilo Code, Qwen Code, goose, Factory Droid, Cline, Continue, Cursor, Copilot VS Code, Copilot CLI, Grok Build, Vibe, Antigravity, Zed, Devin, Aider | All that the recorded fields allow, with gaps shown |
+| Behaviour | Kiro | Wandering, steering and corrections, without token savings |
 
 - **Partial token data:** Continue records tokens in its CLI only, Cursor in the editor sessions of older versions only, Copilot VS Code per request with the input of its last call only, and Factory Droid, Vibe, Zed and older versions of Copilot CLI per session rather than per call. Grok Build records them per turn, with its subagents' in the same sum.
 - **Kiro** has usage records, but they hold credits, not tokens, so it stays in the behaviour tier.
+- **Devin** is closed source, and only the place of its store is documented. How it is read comes from other open-source tools, and it records no failed commands.
 - **Aider** keeps chat text, with a rounded count of the tokens of each message. It records no reads and no results of commands, so it gets the fewest findings. Its file is inside each project: aioptim looks in the current folder and in the projects that other sessions were in, and never searches the home folder.
 - A harness that changes its format drops to a warning in Sources, and never breaks a scan.
 

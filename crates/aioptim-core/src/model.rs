@@ -67,7 +67,7 @@ harnesses! {
     Kir "kir" "Kiro" Behaviour,
     Agy "agy" "Antigravity" Tokens,
     Zed "zed" "Zed" Tokens,
-    Dvn "dvn" "Devin" Behaviour,
+    Dvn "dvn" "Devin" Tokens,
     Aid "aid" "Aider" Tokens,
 }
 
