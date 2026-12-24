@@ -5,6 +5,7 @@ mod common;
 use std::fs;
 
 use aioptim_core::{Aioptim, Filter, HarnessId, RuleId};
+use common::rollout::Rollout;
 use common::{last_30_days, now, output, snapshot, Machine, Transcript};
 use serde_json::json;
 
@@ -322,4 +323,29 @@ fn findings_keep_their_id_and_reach_the_far_past() {
     t.save(m.home.path());
     assert_eq!(m.finding(RuleId::ReRead).id, id);
     assert!(now() > m.finding(RuleId::ReRead).evidence[0].date);
+}
+
+#[test]
+fn a_session_without_tokens_has_an_unknown_saving() {
+    let m = Machine::new();
+    for n in [1, 2] {
+        let mut r = Rollout::new(n, &m.project());
+        for _ in 0..3 {
+            let id = r.ask("exec_command", json!({"cmd": "cat b.rs"}));
+            let text = format!("Process exited with code 0\nOutput:\n{}", output(5000));
+            r.answer(&id, &text);
+        }
+        r.say();
+        r.save(m.home.path());
+    }
+    // Another harness records tokens in the same project.
+    m.twice(looping);
+    let all = m.findings(RuleId::ReRead);
+    let saving = |file: &str| all.iter().find(|f| f.title.ends_with(file)).unwrap().saving;
+    let unknown = saving("b.rs");
+    assert_eq!(
+        (unknown.tokens, unknown.token_share, unknown.usd),
+        (None, None, None)
+    );
+    assert!(saving("a.rs").tokens.unwrap() > 0);
 }

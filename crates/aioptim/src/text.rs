@@ -123,9 +123,13 @@ fn finding(out: &mut dyn Write, f: &Finding, s: Style) -> io::Result<()> {
     };
     writeln!(out, "  {impact}  {}", s.bold(&safe(&f.title)))?;
     let mut facts = vec![f.rule.name().to_owned(), plural(f.sessions, "session")];
-    if let Some(t) = f.saving.tokens.filter(|t| *t > 0) {
-        let share = f.saving.token_share.unwrap_or(0.0) * 100.0;
-        facts.push(format!("saves up to {} tokens ({share:.1}%)", tokens(t)));
+    match f.saving.tokens {
+        None => facts.push("saves — tokens".to_owned()),
+        Some(0) => {}
+        Some(t) => {
+            let share = f.saving.token_share.unwrap_or(0.0) * 100.0;
+            facts.push(format!("saves up to {} tokens ({share:.1}%)", tokens(t)));
+        }
     }
     if f.saving.ms > 0 {
         facts.push(format!("saves up to {}", time(f.saving.ms)));

@@ -3,7 +3,9 @@
 
 mod common;
 
+use common::transcript::output;
 use common::{write, Machine, Transcript};
+use serde_json::json;
 
 #[test]
 fn findings_show_what_to_change_and_the_sessions_behind_it() {
@@ -26,6 +28,31 @@ fn findings_show_what_to_change_and_the_sessions_behind_it() {
     }
     assert!(!out.contains('\x1b'), "colours without a terminal");
     assert_eq!(out, m.ok(&["--since", "all"]), "findings is the default");
+}
+
+#[test]
+fn a_saving_nobody_recorded_shows_as_a_dash() {
+    let m = Machine::new();
+    for id in ["s1", "s2"] {
+        let mut t = Transcript::new(id, &m.project(), 1);
+        for n in 0..3 {
+            let tool = json!({"type": "tool_use", "id": n.to_string(), "name": "Read",
+                "input": {"file_path": m.project().join("b.rs")}});
+            t.record(
+                json!({"type": "assistant", "message": {"id": format!("{id}-{n}"),
+                "role": "assistant", "model": "claude-opus-5-6", "content": [tool]}}),
+            );
+            let result = json!({"type": "tool_result", "tool_use_id": n.to_string(),
+                "content": output(1000)});
+            t.record(json!({"type": "user", "message": {"role": "user", "content": [result]}}));
+        }
+        t.save(m.home.path());
+    }
+    let out = m.ok(&["findings", "--since", "all"]);
+    assert!(
+        out.contains("re-read · 2 sessions · saves — tokens"),
+        "{out}"
+    );
 }
 
 #[test]

@@ -135,6 +135,8 @@ const MAX_TITLE: usize = 60;
 #[derive(Clone, Copy)]
 struct Seen<'a> {
     row: &'a SessionRow,
+    /// The harness recorded what `weighted` needs. When it didn't, that is 0.
+    known: bool,
     weighted: f64,
     usd: Option<f64>,
     ms: u64,
@@ -404,11 +406,14 @@ impl<'a> Scope<'a> {
         Some(total * (1.0 - cheaper.input / own.input))
     }
 
-    fn seen(&self, row: &'a SessionRow, weighted: f64, ms: u64) -> Seen<'a> {
+    /// `weighted` is `None` when the session doesn't record what it takes to know it.
+    fn seen(&self, row: &'a SessionRow, weighted: impl Into<Option<f64>>, ms: u64) -> Seen<'a> {
+        let weighted = weighted.into().filter(|_| !row.usage.is_empty());
         Seen {
             row,
-            weighted,
-            usd: dollars(row, main_model(row), weighted, self.config, self.prices),
+            known: weighted.is_some(),
+            weighted: weighted.unwrap_or(0.0),
+            usd: weighted.and_then(|w| dollars(row, main_model(row), w, self.config, self.prices)),
             ms,
         }
     }
@@ -458,7 +463,7 @@ impl<'a> Scope<'a> {
         let cost: f64 = self
             .rows
             .iter()
-            .map(|row| self.loaded(row, f.fix.always_loaded as u64))
+            .filter_map(|row| self.loaded(row, f.fix.always_loaded as u64))
             .sum();
         if saved == 0 {
             return true; // its worth isn't in tokens
@@ -470,15 +475,16 @@ impl<'a> Scope<'a> {
         left > 0.0 || f.saving.ms > 0
     }
 
-    /// The weighted cost of text that a session loads from its first call to its last.
-    fn loaded(&self, row: &SessionRow, tokens: u64) -> f64 {
+    /// The weighted cost of text that a session loads from its first call to its last; `None` when
+    /// it doesn't record the tokens of its calls.
+    fn loaded(&self, row: &SessionRow, tokens: u64) -> Option<f64> {
         let calls: u64 = row.usage.iter().map(|(_, n, _)| n).sum();
         let waste = Waste {
-            entered: if calls > 0 { tokens } else { 0 },
+            entered: tokens,
             carried: tokens * calls.saturating_sub(1),
             rewritten: 0,
         };
-        weigh(&waste, &self.prices.weights(main_model(row)))
+        (calls > 0).then(|| weigh(&waste, &self.prices.weights(main_model(row))))
     }
 
     /// The sessions that hold a fact, by the session the user started.
@@ -529,6 +535,7 @@ fn fold(groups: &mut Groups) {
             // The parts of a block add up; the sessions stay the same.
             for s in more {
                 if let Some(same) = all.iter_mut().find(|a| a.row.id == s.row.id) {
+                    same.known |= s.known;
                     same.weighted += s.weighted;
                     add(&mut same.usd, s.usd);
                 }
@@ -588,15 +595,16 @@ fn harnesses<'a>(rows: impl Iterator<Item = &'a SessionRow>) -> Vec<HarnessId> {
 fn saving(seen: &[Seen], totals: &Totals) -> Saving {
     let weighted: f64 = seen.iter().map(|s| s.weighted).sum();
     let ms: u64 = seen.iter().map(|s| s.ms).sum();
+    let known = seen.iter().any(|s| s.known);
     let mut usd = None;
     for s in seen {
         add(&mut usd, s.usd);
     }
     Saving {
-        tokens: totals.has_tokens.then_some(weighted as u64),
+        tokens: known.then_some(weighted as u64),
         usd,
         ms,
-        token_share: (totals.has_tokens && totals.weighted > 0.0)
+        token_share: (known && totals.weighted > 0.0)
             .then(|| (weighted / totals.weighted).min(1.0)),
         time_share: (totals.active_ms > 0).then(|| (ms as f64 / totals.active_ms as f64).min(1.0)),
     }

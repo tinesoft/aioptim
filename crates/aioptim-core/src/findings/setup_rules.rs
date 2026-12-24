@@ -819,6 +819,7 @@ fn merge<'a>(seen: &mut Vec<Seen<'a>>, more: Vec<Seen<'a>>) {
     for s in more {
         match seen.iter_mut().find(|a| a.row.id == s.row.id) {
             Some(same) => {
+                same.known |= s.known;
                 same.weighted += s.weighted;
                 super::add(&mut same.usd, s.usd);
             }
