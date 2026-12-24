@@ -15,12 +15,15 @@ const WAITING_MS: u64 = 15 * 60_000;
 pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
     let mut runs: BTreeMap<String, Vec<(usize, u64)>> = BTreeMap::new();
     for (i, tool) in t.tools() {
-        let ms = tool.duration_ms();
+        // A `sleep` in the line is a pause, not work.
+        let Some(slept) = tool.command.as_deref().and_then(command::sleep_ms) else {
+            continue;
+        };
+        let ms = tool.duration_ms().saturating_sub(slept);
         if tool.kind != ToolKind::Shell || !(SLOW_MS..WAITING_MS).contains(&ms) {
             continue;
         }
-        let line = tool.command.as_deref().filter(|line| !command::waits(line));
-        if let Some(key) = line.and_then(command::worker) {
+        if let Some(key) = tool.command.as_deref().and_then(command::worker) {
             if !taken.contains(&i) {
                 runs.entry(key).or_default().push((i, ms));
             }
@@ -36,6 +39,7 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
         // One full run is still needed.
         let longest = at.iter().map(|(_, ms)| *ms).max().unwrap_or(0);
         hits.push(Hit {
+            shared: true,
             rule: RuleId::SlowCommand,
             subject,
             count: at.len() as u64,

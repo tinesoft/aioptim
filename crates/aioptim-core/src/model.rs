@@ -121,7 +121,7 @@ pub enum Event {
     Tool(ToolCall),
     /// The harness replaced the context with a summary.
     Compaction { ts: Option<DateTime<Utc>> },
-    /// The provider refused a request because a usage limit was reached.
+    /// The provider refused a call because a usage limit was reached.
     LimitReached { ts: Option<DateTime<Utc>> },
 }
 

@@ -12,9 +12,12 @@ pub fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 10, 12, 0, 0).unwrap()
 }
 
+/// Measured on real sessions.
+const CHARS_PER_TOKEN: f64 = 2.4;
+
 /// A tool result that takes `tokens`.
 pub fn output(tokens: usize) -> String {
-    "x".repeat(tokens * 12 / 5)
+    "x".repeat((tokens as f64 * CHARS_PER_TOKEN) as usize)
 }
 
 pub struct Transcript {
@@ -134,7 +137,7 @@ impl Transcript {
         self.tools += 1;
         let id = format!("toolu_{}_{}", self.id, self.tools);
         self.next_call(json!([{"type": "tool_use", "id": id, "name": name, "input": input}]));
-        self.pending += (output.chars().count() * 5).div_ceil(12) as u64;
+        self.pending += (output.chars().count() as f64 / CHARS_PER_TOKEN).ceil() as u64;
         self.wait(seconds);
         self.record(json!({"type": "user", "toolUseResult": output, "message": {"role": "user",
             "content": [{"type": "tool_result", "tool_use_id": id, "content": output, "is_error": error}]}}))
@@ -142,11 +145,16 @@ impl Transcript {
 
     /// A shell command that changed `file`, as `sed -i` does.
     pub fn bash_edit(&mut self, command: &str, file: &str) -> &mut Self {
+        self.bash_change(command, "changedFiles", file)
+    }
+
+    /// `how` is `changedFiles`, `createdFiles` or `deletedFiles`.
+    pub fn bash_change(&mut self, command: &str, how: &str, file: &str) -> &mut Self {
         let path = self.cwd.join(file);
         self.bash(command, 1, "ok");
         self.lines.last_mut().unwrap()["toolUseResult"] = json!({
             "stdout": "ok", "stderr": "", "interrupted": false,
-            "bashEditDiff": {"changedFiles": [path], "files": [], "moreFiles": 0},
+            "bashEditDiff": {how: [path], "files": [], "moreFiles": 0},
         });
         self
     }

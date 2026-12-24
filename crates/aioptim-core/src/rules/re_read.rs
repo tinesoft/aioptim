@@ -85,6 +85,7 @@ pub(super) fn detect(t: &Timeline, root: Option<&Path>, taken: &mut HashSet<usiz
             .and_then(|r| path.strip_prefix(r).ok())
             .unwrap_or(&path);
         hits.push(Hit {
+            shared: false,
             rule: RuleId::ReRead,
             subject: shown.display().to_string(),
             count: f.kept.len() as u64,

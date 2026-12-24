@@ -68,6 +68,7 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
     found
         .into_iter()
         .map(|(subject, f)| Hit {
+            shared: false,
             rule: RuleId::RetryLoop,
             subject,
             count: f.failures as u64,

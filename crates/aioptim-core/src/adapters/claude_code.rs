@@ -500,8 +500,5 @@ fn is_prompt(text: &str) -> bool {
 }
 
 fn is_refusal(text: &str) -> bool {
-    text.contains("The user doesn't want to")
-        || text.contains("[Request interrupted")
-        || text.starts_with("Permission for this action was denied")
-        || text.starts_with("Claude requested permissions")
+    text.contains("The user doesn't want to") || text.contains("[Request interrupted")
 }

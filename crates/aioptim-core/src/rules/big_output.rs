@@ -11,32 +11,35 @@ const LIMIT: u64 = 10_000;
 /// What a useful summary of the output would still cost.
 const KEEP: u64 = 1_000;
 
-fn subject(tool: &ToolCall) -> Option<String> {
+/// What printed the output, and whether nothing else could have.
+fn subject(tool: &ToolCall) -> Option<(String, bool)> {
     match tool.kind {
-        ToolKind::Shell => tool.command.as_deref().and_then(command::worker),
-        ToolKind::Search | ToolKind::Mcp | ToolKind::Other => Some(tool.name.clone()),
+        ToolKind::Shell => tool.command.as_deref().and_then(command::printer),
+        ToolKind::Search | ToolKind::Mcp | ToolKind::Other => Some((tool.name.clone(), true)),
         ToolKind::Read | ToolKind::Edit | ToolKind::Subagent => None,
     }
 }
 
 pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
-    let mut found: BTreeMap<String, (u64, u64, Waste)> = BTreeMap::new();
+    let mut found: BTreeMap<String, (u64, u64, Waste, bool)> = BTreeMap::new();
     for (i, tool) in t.tools() {
         if tool.output_tokens <= LIMIT || taken.contains(&i) {
             continue;
         }
-        let Some(subject) = subject(tool) else {
+        let Some((subject, alone)) = subject(tool) else {
             continue;
         };
         taken.insert(i);
-        let (count, largest, waste) = found.entry(subject).or_default();
+        let (count, largest, waste, shared) = found.entry(subject).or_default();
         *count += 1;
+        *shared |= !alone;
         *largest = (*largest).max(tool.output_tokens);
         waste.add(t.waste(i, tool.output_tokens - KEEP));
     }
     found
         .into_iter()
-        .map(|(subject, (count, largest, waste))| Hit {
+        .map(|(subject, (count, largest, waste, shared))| Hit {
+            shared,
             rule: RuleId::BigOutput,
             subject,
             count,

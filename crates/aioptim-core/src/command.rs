@@ -4,10 +4,10 @@
 /// Programs that say little about what the command line is for.
 const PREPARE: &[&str] = &[
     "cd", "pushd", "popd", "export", "source", ".", "set", "echo", "mkdir", "true", "sleep",
-    "test", "[",
+    "test", "[", "[[", "unset", "trap", "date",
 ];
 /// Words to skip before the program.
-const WRAPPERS: &[&str] = &["sudo", "time", "nohup", "command", "exec", "env"];
+const WRAPPERS: &[&str] = &["time", "nohup", "command", "exec", "env"];
 /// Programs whose first argument is data, not a subcommand.
 const PLAIN: &[&str] = &[
     "cat", "ls", "grep", "rg", "find", "sed", "awk", "head", "tail", "curl", "wget", "rm", "cp",
@@ -33,153 +33,240 @@ const NESTED: &[&str] = &[
 const LIGHT: &[&str] = &[
     "cat", "ls", "grep", "rg", "find", "sed", "awk", "head", "tail", "nl", "less", "tree", "wc",
     "diff", "sort", "uniq", "cut", "jq", "rm", "cp", "mv", "touch", "chmod", "printf", "which",
-    "pwd", "kill", "pgrep", "ps", "wait",
+    "pwd", "kill", "pgrep", "ps", "wait", "ln",
 ];
 /// Formatters take a second; what follows them on the line takes the time.
 const FORMATTERS: &[&str] = &["cargo fmt", "rustfmt", "gofmt", "prettier"];
 /// Git subcommands that do more than show or stage: they run hooks or use the network.
 const GIT_WORK: &[&str] = &["commit", "push", "pull", "fetch", "clone"];
 /// Shell words in front of a command.
-const KEYWORDS: &[&str] = &["do", "then", "else", "elif", "if", "!", "{", "("];
+const KEYWORDS: &[&str] = &["do", "then", "else", "elif", "if", "!", "{"];
 /// Shell words that start or end a block, and hold no command.
-const BLOCKS: &[&str] = &["for", "done", "fi", "case", "esac", "}", ")"];
-/// A shorter `sleep` only gives another program time to start.
-const WAIT_SECS: f64 = 10.0;
+const BLOCKS: &[&str] = &[
+    "for", "while", "until", "done", "fi", "case", "esac", "break", "}",
+];
 
-/// The words of each simple command in a command line, quotes removed. Pipes, redirections and
-/// comments end a command.
+type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+/// How deep `$(…)` may nest before the rest is taken as text.
+const MAX_DEPTH: usize = 8;
+
+/// Splits a command line into the words of each simple command, quotes removed. Pipes,
+/// redirections and comments end a command. What `$(…)` runs comes after the command it is in.
+#[derive(Default)]
+struct Lexer {
+    all: Vec<Vec<String>>,
+    current: Vec<String>,
+    /// The commands in the `$(…)` of the current one.
+    inner: Vec<Vec<String>>,
+    word: String,
+    started: bool,
+    /// After a pipe or a redirection, until the next command.
+    skip: bool,
+    /// Heredocs whose text starts on the next line.
+    heredocs: Vec<String>,
+    /// Open `(`.
+    groups: usize,
+    depth: usize,
+}
+
 fn commands(line: &str) -> Vec<Vec<String>> {
-    let mut all: Vec<Vec<String>> = vec![vec![]];
-    let mut word = String::new();
-    let mut started = false;
-    let mut skip = false; // after a pipe or a redirection, until the next command
-    let mut heredocs: Vec<String> = vec![]; // whose text starts on the next line
-    let mut chars = line.chars().peekable();
-    macro_rules! end_word {
-        () => {
-            if started && !skip && !word.is_empty() {
-                all.last_mut()
-                    .expect("never empty")
-                    .push(std::mem::take(&mut word));
-            }
-            word.clear();
-            #[allow(unused_assignments)]
-            {
-                started = false;
-            }
-        };
-    }
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => match chars.next() {
-                Some('\n') | None => {}
-                Some(n) => {
-                    word.push(n);
-                    started = true;
+    commands_at(line, 0)
+}
+
+fn commands_at(line: &str, depth: usize) -> Vec<Vec<String>> {
+    let lexer = Lexer {
+        depth,
+        ..Lexer::default()
+    };
+    lexer.run(line)
+}
+
+impl Lexer {
+    fn run(mut self, line: &str) -> Vec<Vec<String>> {
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => match chars.next() {
+                    Some('\n') | None => {}
+                    Some(n) => self.push(n),
+                },
+                '\'' => {
+                    self.started = true;
+                    self.word.extend(chars.by_ref().take_while(|q| *q != '\''));
                 }
-            },
-            '\'' | '"' => {
-                started = true;
-                while let Some(q) = chars.next() {
-                    if q == c {
-                        break;
-                    }
-                    if q == '\\' && c == '"' {
-                        word.extend(chars.next());
-                    } else {
-                        word.push(q);
-                    }
+                '"' => self.quoted(&mut chars),
+                '$' if chars.peek() == Some(&'(') => self.substitution(&mut chars),
+                '(' if !self.started => {
+                    self.groups += 1;
+                    self.end_command();
                 }
-            }
-            '&' if chars.peek() == Some(&'>') => {
-                end_word!();
-                skip = true;
-            }
-            '<' if chars.peek() == Some(&'<') => {
-                end_word!();
-                skip = true;
-                chars.next();
-                if chars.peek() == Some(&'<') {
-                    chars.next(); // `<<<` is only a string
-                    continue;
+                ')' if self.groups > 0 => {
+                    self.groups -= 1;
+                    self.end_command();
                 }
-                while chars.peek().is_some_and(|n| matches!(n, '-' | ' ')) {
-                    chars.next();
+                '&' if chars.peek() == Some(&'>') => {
+                    self.end_word();
+                    self.skip = true;
                 }
-                let mut end = String::new();
-                while let Some(&n) = chars.peek() {
-                    if n.is_whitespace() || matches!(n, ';' | '&' | '|' | '>' | '<' | ')') {
-                        break;
-                    }
-                    if !matches!(n, '\'' | '"' | '\\') {
-                        end.push(n);
-                    }
-                    chars.next();
-                }
-                if !end.is_empty() {
-                    heredocs.push(end);
-                }
-            }
-            '\n' if !heredocs.is_empty() => {
-                end_word!();
-                for end in heredocs.drain(..) {
-                    while chars.peek().is_some() {
-                        let text: String = chars.by_ref().take_while(|n| *n != '\n').collect();
-                        if text.trim_start_matches('\t') == end {
-                            break;
-                        }
-                    }
-                }
-                skip = false;
-                all.push(vec![]);
-            }
-            '&' | ';' | '\n' => {
                 // `2>&1` is a redirection, not the end of a command.
-                if c == '&' && skip && chars.peek().is_some_and(char::is_ascii_digit) {
-                    continue;
+                '&' if self.skip && chars.peek().is_some_and(char::is_ascii_digit) => {}
+                '<' if chars.peek() == Some(&'<') => {
+                    self.end_word();
+                    self.skip = true;
+                    self.heredocs.extend(heredoc(&mut chars));
                 }
-                end_word!();
-                while chars.peek() == Some(&c) {
-                    chars.next();
+                '\n' => {
+                    self.end_command();
+                    for end in std::mem::take(&mut self.heredocs) {
+                        skip_text(&mut chars, &end);
+                    }
                 }
-                skip = false;
-                all.push(vec![]);
-            }
-            '|' => {
-                end_word!();
-                if chars.peek() == Some(&'|') {
-                    chars.next();
-                    skip = false;
-                    all.push(vec![]);
-                } else {
-                    skip = true;
+                '&' | ';' => self.end_command(),
+                '|' => {
+                    if chars.next_if_eq(&'|').is_some() {
+                        self.end_command();
+                    } else {
+                        self.end_word();
+                        self.skip = true;
+                    }
                 }
-            }
-            '>' | '<' => {
-                if !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()) {
-                    word.clear();
-                    started = false;
+                '>' | '<' => {
+                    if self.word.bytes().all(|b| b.is_ascii_digit()) {
+                        self.word.clear(); // the `2` of `2>`
+                    }
+                    self.end_word();
+                    self.skip = true;
                 }
-                end_word!();
-                skip = true;
+                '#' if !self.started => while chars.next_if(|n| *n != '\n').is_some() {},
+                c if c.is_whitespace() => self.end_word(),
+                c => self.push(c),
             }
-            '#' if !started => {
-                while chars.peek().is_some_and(|n| *n != '\n') {
-                    chars.next();
-                }
-            }
-            c if c.is_whitespace() => {
-                end_word!();
-            }
-            c => {
-                word.push(c);
-                started = true;
+        }
+        self.end_command();
+        self.all
+    }
+
+    fn push(&mut self, c: char) {
+        self.word.push(c);
+        self.started = true;
+    }
+
+    fn end_word(&mut self) {
+        let word = std::mem::take(&mut self.word);
+        if !self.skip && !word.is_empty() {
+            self.current.push(word);
+        }
+        self.started = false;
+    }
+
+    fn end_command(&mut self) {
+        self.end_word();
+        self.skip = false;
+        let current = std::mem::take(&mut self.current);
+        if !current.is_empty() {
+            self.all.push(current);
+        }
+        self.all.append(&mut self.inner);
+    }
+
+    fn quoted(&mut self, chars: &mut Chars) {
+        self.started = true;
+        while let Some(q) = chars.next() {
+            match q {
+                '"' => break,
+                '\\' => self.word.extend(chars.next()),
+                '$' if chars.peek() == Some(&'(') => self.substitution(chars),
+                q => self.word.push(q),
             }
         }
     }
-    end_word!();
-    all.retain(|w| !w.is_empty());
-    all
+
+    /// `$(…)`, after its `$`. In the word it is only `$()`.
+    fn substitution(&mut self, chars: &mut Chars) {
+        self.push('$');
+        if self.depth >= MAX_DEPTH {
+            return;
+        }
+        let mut ahead = chars.clone();
+        ahead.next();
+        let Some(inside) = until_closed(&mut ahead) else {
+            // Without a closing bracket it is text, and so is every later one.
+            self.depth = MAX_DEPTH;
+            return;
+        };
+        *chars = ahead;
+        self.word.push_str("()");
+        if !self.skip && !inside.starts_with('(') {
+            self.inner.extend(commands_at(&inside, self.depth + 1));
+        }
+    }
+}
+
+/// The text up to the `)` that closes a `$(`, which it consumes.
+fn until_closed(chars: &mut Chars) -> Option<String> {
+    let mut out = String::new();
+    let mut open = 0;
+    let mut quote = None;
+    let mut heredocs: Vec<String> = vec![];
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => {
+                out.push(c);
+                out.extend(chars.next());
+                continue;
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '(') => open += 1,
+            (None, ')') if open == 0 => return Some(out),
+            (None, ')') => open -= 1,
+            (None, '<') if chars.peek() == Some(&'<') => {
+                // The text is dropped here, so nothing in it is taken for a command.
+                heredocs.extend(heredoc(chars));
+                out.push_str("< heredoc");
+                continue;
+            }
+            (None, '\n') => {
+                for end in heredocs.drain(..) {
+                    skip_text(chars, &end);
+                }
+            }
+            _ => {}
+        }
+        out.push(c);
+    }
+    None
+}
+
+/// The word that ends a heredoc, from the second `<` on; `None` for `<<<`, which is a string.
+fn heredoc(chars: &mut Chars) -> Option<String> {
+    chars.next();
+    if chars.next_if_eq(&'<').is_some() {
+        return None;
+    }
+    while chars.next_if(|n| matches!(n, '-' | ' ')).is_some() {}
+    let mut end = String::new();
+    while let Some(n) =
+        chars.next_if(|n| !n.is_whitespace() && !matches!(n, ';' | '&' | '|' | '>' | '<' | ')'))
+    {
+        if !matches!(n, '\'' | '"' | '\\') {
+            end.push(n);
+        }
+    }
+    Some(end).filter(|e| !e.is_empty())
+}
+
+/// Skips the lines of a heredoc, up to the one that ends it.
+fn skip_text(chars: &mut Chars, end: &str) {
+    while chars.peek().is_some() {
+        let line: String = chars.by_ref().take_while(|n| *n != '\n').collect();
+        if line.trim_start_matches('\t') == end {
+            break;
+        }
+    }
 }
 
 fn is_assignment(word: &str) -> bool {
@@ -188,47 +275,63 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
-/// A command without `sudo`, `timeout 60` or variables in front.
-fn unwrap(words: &[String]) -> &[String] {
+/// Drops leading options, and the values of those in `with_value`.
+fn skip_options<'a>(mut words: &'a [String], with_value: &[&str]) -> &'a [String] {
+    while let Some(w) = words.first().filter(|w| w.starts_with('-')) {
+        let n = if with_value.contains(&w.as_str()) {
+            2
+        } else {
+            1
+        };
+        words = &words[n.min(words.len())..];
+    }
+    words
+}
+
+/// A command without the shell words, `sudo`, `timeout 60` or variables in front, and without
+/// the options between `git` and its subcommand.
+fn strip_wrappers(words: &[String]) -> Vec<String> {
     let mut rest = words;
     loop {
         match rest.first().map(String::as_str) {
-            // `D=$(cat path)`: the value goes on until the bracket closes.
-            Some(w) if is_assignment(w) && w.contains("$(") && !w.ends_with(')') => {
-                let end = rest.iter().position(|w| w.ends_with(')'));
-                rest = &rest[end.map_or(rest.len(), |i| i + 1)..];
-            }
-            Some(w) if is_assignment(w) || WRAPPERS.contains(&w) => rest = &rest[1..],
+            Some("sudo") => rest = skip_options(&rest[1..], &["-u", "-g"]),
             Some("timeout") => {
-                rest = &rest[1..];
-                while rest
+                rest = skip_options(&rest[1..], &["-s", "-k"]);
+                if rest
                     .first()
-                    .is_some_and(|w| w.starts_with('-') || w.as_bytes()[0].is_ascii_digit())
+                    .is_some_and(|w| w.as_bytes()[0].is_ascii_digit())
                 {
                     rest = &rest[1..];
                 }
             }
-            _ => return rest,
+            Some(w) if is_assignment(w) || WRAPPERS.contains(&w) || KEYWORDS.contains(&w) => {
+                rest = &rest[1..];
+            }
+            Some("git") => {
+                let mut out = vec!["git".to_owned()];
+                out.extend_from_slice(skip_options(&rest[1..], &["-C", "-c"]));
+                return out;
+            }
+            _ => return rest.to_vec(),
         }
     }
 }
 
-/// The words of the command that does the work: not the `cd` or `export` before it, and
-/// without `sudo`, `timeout 60` or variables in front.
+/// The words of the command that does the work: not the `cd` or `export` before it.
 fn main_command(line: &str) -> Vec<String> {
     let mut fallback = vec![];
     for words in commands(line) {
-        let rest = unwrap(&words);
+        let rest = strip_wrappers(&words);
         let Some(program) = rest.first() else {
             continue;
         };
         if PREPARE.contains(&program.as_str()) {
             if fallback.is_empty() {
-                fallback = rest.to_vec();
+                fallback = rest;
             }
             continue;
         }
-        return rest.to_vec();
+        return rest;
     }
     fallback
 }
@@ -238,48 +341,111 @@ pub(crate) fn key(line: &str) -> String {
     name(&main_command(line))
 }
 
-/// The first command in the line that does more than prepare, or show and move files, named as
-/// `key` does. `None` when there is none: `cat a; sed -n 1,5p b`.
-pub(crate) fn worker(line: &str) -> Option<String> {
-    commands(line).iter().find_map(|words| {
-        let mut rest = words.as_slice();
-        while rest.first().is_some_and(|w| KEYWORDS.contains(&w.as_str())) {
-            rest = &rest[1..];
+/// What a command in a line does.
+enum Work {
+    /// It prepares, or shows and moves files.
+    Light,
+    /// A script typed in the line, such as `python3 - <<EOF`: rarely the slow part.
+    Inline(String),
+    /// Anything else, named as `key` does.
+    Real(String),
+}
+
+fn work(words: &[String]) -> Work {
+    let rest = strip_wrappers(words);
+    let Some(program) = rest.first().and_then(|w| w.rsplit('/').next()) else {
+        return Work::Light;
+    };
+    let light = PREPARE.contains(&program)
+        || LIGHT.contains(&program)
+        || BLOCKS.contains(&program)
+        || program == "git" && !rest.get(1).is_some_and(|w| GIT_WORK.contains(&w.as_str()));
+    let name = name(&rest);
+    if light || name.is_empty() || FORMATTERS.contains(&name.as_str()) {
+        return Work::Light;
+    }
+    if INTERPRETERS.contains(&program) {
+        let option = rest.get(1).map_or("-", String::as_str);
+        if matches!(program, "bash" | "sh" | "zsh") && option.starts_with('-') {
+            if let (true, Some(script)) = (option.ends_with('c'), rest.get(2)) {
+                return match worker(script) {
+                    Some(name) => Work::Real(name),
+                    None => Work::Light,
+                };
+            }
         }
-        let rest = unwrap(rest);
-        let program = rest.first()?.rsplit('/').next()?;
-        let second = rest.get(1).map(String::as_str);
-        let inline = INTERPRETERS.contains(&program)
-            && second.is_none_or(|w| matches!(w, "-" | "-c" | "-e"));
-        let light = PREPARE.contains(&program)
-            || LIGHT.contains(&program)
-            || BLOCKS.contains(&program)
-            || matches!(program, "while" | "until")
-            || inline
-            || program == "git" && !rest[1..].iter().any(|w| GIT_WORK.contains(&w.as_str()));
-        (!light)
-            .then(|| name(rest))
-            .filter(|n| !n.is_empty() && !FORMATTERS.contains(&n.as_str()))
+        if matches!(option, "-" | "-c" | "-e") {
+            return Work::Inline(name);
+        }
+    }
+    Work::Real(name)
+}
+
+/// The first command in the line that does more than prepare, or show and move files. `None`
+/// when there is none: `cat a; sed -n 1,5p b`.
+pub(crate) fn worker(line: &str) -> Option<String> {
+    commands(line).iter().find_map(|words| match work(words) {
+        Work::Real(name) => Some(name),
+        Work::Light | Work::Inline(_) => None,
     })
 }
 
-/// Whether the line waits for something else to finish: a loop around `sleep`, a long `sleep`,
-/// or a CI run being watched. Its time says nothing about the commands in it.
-pub(crate) fn waits(line: &str) -> bool {
-    let all = commands(line);
-    let has = |words: &[String], w: &str| words.iter().any(|x| x == w);
-    let loops = all
-        .iter()
-        .any(|c| matches!(c[0].as_str(), "while" | "until" | "for"));
-    all.iter().any(|c| {
-        let long = |w: &String| {
-            w.trim_end_matches('s')
-                .parse()
-                .is_ok_and(|n: f64| n >= WAIT_SECS)
+/// The command that most likely printed the output, and whether it is the only one that could
+/// have. `None` when the line only shows files or diffs.
+pub(crate) fn printer(line: &str) -> Option<(String, bool)> {
+    let mut inline = None;
+    let mut others = 0;
+    let mut real = None;
+    for words in commands(line) {
+        let quiet = strip_wrappers(&words)
+            .first()
+            .is_none_or(|w| PREPARE.contains(&w.as_str()) || BLOCKS.contains(&w.as_str()));
+        if quiet {
+            continue;
+        }
+        others += 1;
+        match work(&words) {
+            Work::Real(name) => real = real.or(Some(name)),
+            Work::Inline(name) => inline = inline.or(Some(name)),
+            Work::Light => {}
+        }
+    }
+    real.or(inline).map(|name| (name, others == 1))
+}
+
+/// The time the line sleeps on purpose. `None` when it waits for something else to finish, so
+/// its time says nothing about the commands in it: a loop around `sleep`, or a CI run watched.
+pub(crate) fn sleep_ms(line: &str) -> Option<u64> {
+    let all: Vec<Vec<String>> = commands(line);
+    let starts = |w: &str| all.iter().any(|c| c[0] == w);
+    let mut total = 0.0;
+    for words in all.iter().map(|c| strip_wrappers(c)) {
+        match words.first().map(String::as_str) {
+            Some("gh") if words.iter().any(|w| w == "watch" || w == "--watch") => return None,
+            Some("sleep") => total += words[1..].iter().filter_map(|w| seconds(w)).sum::<f64>(),
+            _ => {}
+        }
+    }
+    // `break` is only there to stop waiting.
+    let polls = starts("while")
+        || starts("until")
+        || starts("for") && {
+            all.iter()
+                .any(|c| strip_wrappers(c).first().is_some_and(|w| w == "break"))
         };
-        has(c, "sleep") && (loops || c.last().is_some_and(long))
-            || c[0] == "gh" && (has(c, "watch") || has(c, "--watch"))
-    })
+    (total == 0.0 || !polls).then_some((total * 1000.0) as u64)
+}
+
+/// `90`, `1.5m`, `2h`.
+fn seconds(word: &str) -> Option<f64> {
+    let (number, unit) = match word.char_indices().last()? {
+        (i, 's') => (&word[..i], 1.0),
+        (i, 'm') => (&word[..i], 60.0),
+        (i, 'h') => (&word[..i], 3600.0),
+        _ => (word, 1.0),
+    };
+    let n: f64 = number.parse().ok()?;
+    (n.is_finite() && n >= 0.0).then_some(n * unit)
 }
 
 fn name(words: &[String]) -> String {

@@ -43,6 +43,7 @@ pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
     found
         .into_iter()
         .map(|(cause, (count, tokens))| Hit {
+            shared: false,
             rule: RuleId::CacheBreak,
             subject: cause.to_owned(),
             count,
