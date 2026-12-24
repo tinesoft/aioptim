@@ -20,7 +20,7 @@
     "ci": "pnpm install --frozen-lockfile",
     "reset": "nx reset && rm -rf dist",
     "release": "nx release",
-    "release:dry": "nx release --dry-run",
+    "release:dry": "tools/scripts/check-release.sh --dry-run",
     "smoke:npm": "node tools/scripts/npm-smoke.mjs",
     "release:promote": "node tools/scripts/release-promote.mjs"
   },

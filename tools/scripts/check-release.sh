@@ -17,6 +17,9 @@
 #   tag       the new tag (e.g. v0.2.0), only set when released=true
 #
 # Requires: git, pnpm; GITHUB_TOKEN and GITHUB_OUTPUT in the environment.
+#
+# With --dry-run (`pnpm release:dry`) it needs neither, previews the same release and changes
+# nothing: no version, changelog, commit, tag or push.
 
 set -euo pipefail
 
@@ -27,6 +30,13 @@ describe_release_tag() {
 }
 
 prev_tag="$(describe_release_tag)"
+
+if [ "${1:-}" = "--dry-run" ]; then
+    if [ -z "$prev_tag" ]; then
+        exec pnpm nx release 1.0.0 --first-release --skip-publish --dry-run
+    fi
+    exec pnpm nx release --skip-publish --dry-run
+fi
 
 if [ -z "$prev_tag" ] && [ "${FIRST_RELEASE:-false}" != "true" ]; then
     echo "No release tag yet, and the first release only runs from a manual"
