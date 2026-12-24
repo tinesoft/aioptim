@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -27,13 +27,16 @@ import { zstdDecompressSync } from 'node:zlib';
 
 const FIELDS = ['calls', 'input', 'output', 'cache_read', 'cache_write'];
 
-/** Where VS Code and the editors made from it keep the data of the extension `id`. */
-function extensions(id) {
-    const config = [
+/** The `User` folders of these editors. */
+const editorUsers = (editors) =>
+    [
         process.env.XDG_CONFIG_HOME ?? path.join(homedir(), '.config'),
         path.join(homedir(), 'Library', 'Application Support'),
         process.env.APPDATA ?? path.join(homedir(), 'AppData', 'Roaming'),
-    ];
+    ].flatMap((dir) => editors.map((e) => path.join(dir, e, 'User')));
+
+/** Where VS Code and the editors made from it keep the data of the extension `id`. */
+function extensions(id) {
     const editors = [
         'Code',
         'Code - Insiders',
@@ -50,9 +53,9 @@ function extensions(id) {
         '.windsurf-server',
     ];
     return [
-        ...config.flatMap((dir) => editors.map((e) => path.join(dir, e))),
-        ...servers.map((s) => path.join(homedir(), s, 'data')),
-    ].map((dir) => path.join(dir, 'User', 'globalStorage', id));
+        ...editorUsers(editors),
+        ...servers.map((s) => path.join(homedir(), s, 'data', 'User')),
+    ].map((dir) => path.join(dir, 'globalStorage', id));
 }
 
 /** The task folders of Cline, and of the extensions made from it, in the folders `roots`. */
@@ -473,6 +476,57 @@ export const HARNESSES = {
                         own: null,
                     };
                 }),
+    },
+    cursor: {
+        // Its CLI and the renamed app record no tokens.
+        files: () =>
+            editorUsers(['Cursor'])
+                .map((user) => path.join(user, 'globalStorage', 'state.vscdb'))
+                .filter((f) => existsSync(f)),
+        // A bubble has its own tokens, and often no model: then it is the one named last.
+        database(db) {
+            const rows = db
+                .prepare(
+                    `SELECT key, CAST(value AS TEXT) AS value FROM cursorDiskKV
+                     WHERE (key LIKE 'composerData:%' OR key LIKE 'composerConvHeaders:%'
+                         OR key LIKE 'bubbleId:%') AND json_valid(value) ORDER BY key`,
+                )
+                .all();
+            const all = new Map(rows.map((r) => [r.key, r.value]));
+            const chats = rows.filter((r) => r.key.startsWith('composerData:'));
+            return chats.map(({ key, value }) => {
+                const id = key.slice('composerData:'.length);
+                const about = JSON.parse(value);
+                let list = about.fullConversationHeadersOnly ?? [];
+                if (!list.length)
+                    list = rows
+                        .filter((r) =>
+                            r.key.startsWith(`composerConvHeaders:${id}:`),
+                        )
+                        .flatMap((r) => JSON.parse(r.value));
+                const named = (name) => (name === 'default' ? '' : name) || '';
+                let model = named(about.modelConfig?.modelName);
+                const responses = new Map();
+                for (const { bubbleId } of list) {
+                    const bubble = JSON.parse(
+                        all.get(`bubbleId:${id}:${bubbleId}`) ?? '{}',
+                    );
+                    model = named(bubble.modelInfo?.modelName) || model;
+                    const input = bubble.tokenCount?.inputTokens ?? 0;
+                    const output = bubble.tokenCount?.outputTokens ?? 0;
+                    if (bubble.type !== 1 && input + output > 0)
+                        responses.set(bubbleId, {
+                            model,
+                            calls: 1,
+                            input,
+                            output,
+                            cache_read: 0,
+                            cache_write: 0,
+                        });
+                }
+                return { id, session: id, responses, own: null };
+            });
+        },
     },
     goose: {
         files() {

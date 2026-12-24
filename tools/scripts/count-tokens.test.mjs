@@ -466,3 +466,42 @@ test('vibe: both versions keep one sum, with the cached tokens in the input', ()
         );
     }
 });
+
+test('cursor: a bubble with tokens is a call, and `default` names no model', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE cursorDiskKV (key, value)');
+    const insert = db.prepare('INSERT INTO cursorDiskKV VALUES (?, ?)');
+    const put = (key, value) => insert.run(key, JSON.stringify(value));
+    const list = ['1', '2', '3', '4'].map((bubbleId) => ({ bubbleId }));
+    const modelConfig = { modelName: 'default' };
+    put('composerData:a', { modelConfig, fullConversationHeadersOnly: list });
+    put('composerData:b', { modelConfig, fullConversationHeadersOnly: [] });
+    put('composerConvHeaders:b:000000', list);
+    for (const id of ['a', 'b']) {
+        const tokenCount = { inputTokens: 3, outputTokens: 4 };
+        put(`bubbleId:${id}:1`, { type: 2, tokenCount });
+        put(`bubbleId:${id}:2`, {
+            type: 1,
+            tokenCount,
+            modelInfo: { modelName: 'grok-4.7' },
+        });
+        put(`bubbleId:${id}:3`, { type: 2, tokenCount });
+        const none = { inputTokens: 0, outputTokens: 0 };
+        put(`bubbleId:${id}:4`, { type: 2, tokenCount: none });
+    }
+    const chats = HARNESSES.cursor.database(db);
+    assert.deepEqual(
+        chats.map(({ id, responses }) => [
+            id,
+            [...responses.values()].map((r) => [r.model, r.input, r.output]),
+        ]),
+        ['a', 'b'].map((id) => [
+            id,
+            [
+                ['', 3, 4],
+                ['grok-4.7', 3, 4],
+            ],
+        ]),
+    );
+    db.close();
+});
