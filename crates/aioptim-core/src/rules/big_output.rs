@@ -21,7 +21,7 @@ fn subject(tool: &ToolCall) -> Option<(String, bool)> {
 }
 
 pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
-    let mut found: BTreeMap<String, (u64, u64, Waste, bool)> = BTreeMap::new();
+    let mut found: BTreeMap<String, (u64, u64, Waste, bool, bool)> = BTreeMap::new();
     for (i, tool) in t.tools() {
         if tool.output_tokens <= LIMIT || taken.contains(&i) {
             continue;
@@ -30,15 +30,16 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
             continue;
         };
         taken.insert(i);
-        let (count, largest, waste, shared) = found.entry(subject).or_default();
+        let (count, largest, waste, shared, asked) = found.entry(subject).or_default();
         *count += 1;
         *shared |= !alone;
+        *asked |= matches!(tool.kind, ToolKind::Mcp | ToolKind::Other);
         *largest = (*largest).max(tool.output_tokens);
         waste.add(t.waste(i, tool.output_tokens - KEEP));
     }
     found
         .into_iter()
-        .map(|(subject, (count, largest, waste, shared))| Hit {
+        .map(|(subject, (count, largest, waste, shared, asked))| Hit {
             shared,
             rule: RuleId::BigOutput,
             subject,
@@ -50,7 +51,8 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
             } else {
                 format!("{count}×, up to {}k tokens", largest / 1000)
             },
-            detail: None,
+            // Not a command: its output can't be sent to a file.
+            detail: asked.then(|| "tool".to_owned()),
         })
         .collect()
 }

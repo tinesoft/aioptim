@@ -300,4 +300,5 @@ real session.**
   and `limit` in the input; a cut output says where to go on.
 - **MCP tools** aren't marked, so they count as other tools.
 - **Pruning.** opencode can drop old tool results from the context (`time.compacted` in v1). Reading
-  the file again is then legitimate, and aioptim doesn't take that into account yet.
+  the file again is then legitimate, so the adapter passes the time on as `ToolCall::pruned`. Whether
+  v2 records it is not checked yet.

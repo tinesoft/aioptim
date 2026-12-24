@@ -400,3 +400,18 @@ fn a_context_billed_as_fresh_input_after_a_pause_is_a_cache_gap() {
         },
     );
 }
+
+#[test]
+fn a_big_result_of_an_mcp_tool_is_not_told_to_go_to_a_file() {
+    everywhere(
+        |c| {
+            let state = json!({"input": {}, "output": output(12_000), "metadata": {}});
+            c.tool("figma_get_file", 1, state).calls(1);
+        },
+        |m, store| {
+            let f = m.finding(RuleId::BigOutput);
+            assert!(f.possible.is_some(), "{store:?}");
+            assert_eq!(f.fix.text, "Ask for less in each call.");
+        },
+    );
+}

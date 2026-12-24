@@ -26,7 +26,7 @@ pub(super) fn describe(hit: &Hit, scope: &Scope) -> (String, String, Option<&'st
             format!("Shorten the output of `{subject}`"),
             "One result is over 10k tokens, and it is sent again with every later request."
                 .to_owned(),
-            if subject.starts_with("mcp__") {
+            if asks(hit) {
                 Some("The task may need the whole result, such as a page of instructions.")
             } else {
                 hit.shared
@@ -166,6 +166,11 @@ pub(super) fn describe(hit: &Hit, scope: &Scope) -> (String, String, Option<&'st
     }
 }
 
+/// Whether a big output came from a tool that takes a request, such as one of an MCP server.
+fn asks(hit: &Hit) -> bool {
+    hit.detail.is_some() && !hit.subject.eq_ignore_ascii_case("webfetch")
+}
+
 /// Git itself is quick: a slow commit or push is its hooks.
 fn runs_hooks(command: &str) -> bool {
     matches!(command, "git commit" | "git push")
@@ -185,7 +190,7 @@ pub(super) fn fix(hit: &Hit, scope: &Scope) -> Option<Fix> {
             PLACES,
             format!("`{subject}`: search it for the part you need, then read only those lines."),
         ),
-        RuleId::BigOutput if subject.starts_with("mcp__") => line(
+        RuleId::BigOutput if asks(hit) => line(
             FixKind::Rule,
             "Ask for less in each call.",
             COMMANDS,
