@@ -49,7 +49,7 @@ no tests, no merge-commit guard) and says nothing. Give each worktree its own in
 | `docs/design`             | The design: `Main.dc.html` (terminal UI prototype), `Logos.dc.html`            |
 | `docs/adr`, `GLOSSARY.md` | Decisions and the domain vocabulary (harness, rule, hit, finding, …)           |
 | `.scratch/aioptim`        | The approved spec, what is left to build, and notes on each harness's store    |
-| `assets`                  | Icons and README images (generated, see below)                                 |
+| `assets`                  | Icons and README images (generated, see "Design")                              |
 | `tools/scripts`           | Release packaging, npm publish, icon export, history and test checks           |
 
 ---
@@ -225,7 +225,8 @@ models that term (a test rig is not a `Harness`).
    positive instruction. Give the change as `Edit`s; without any, the fix becomes a brief.
 5. Test it in the `tests/rules*.rs` file of its group: a session that fires it, one just under its limit, and one that must
    stay silent. If the rule can be wrong, make the finding `possible` and say why.
-6. Bump `READER_VERSION` in `db.rs`, so sessions already measured are read again.
+6. Add it to the README's table of rules. A test checks that it is there.
+7. Bump `READER_VERSION` in `db.rs`, so sessions already measured are read again.
 
 ## Adding a harness
 
@@ -235,7 +236,9 @@ models that term (a test rig is not a `Harness`).
    (sessions as ordered calls and tool calls). Register it in `REGISTRY`.
 3. Leave a field empty when the harness doesn't record it. Never guess.
 4. Test it on a fake home, next to the Claude Code tests.
-5. Add the harness to `tools/scripts/count-tokens.mjs` and run it on real sessions, as its header
+5. Fill in its row of the README's harness table: whether it was checked on real sessions, and what it
+   doesn't record. A test compares the table's tiers with the code.
+6. Add the harness to `tools/scripts/count-tokens.mjs` and run it on real sessions, as its header
    shows. It counts the store's tokens without the adapter and must give the same numbers.
 
 An adapter only reads: it never writes to, locks or migrates a harness's store. SQLite stores
@@ -260,6 +263,29 @@ The app icons and the README header are generated and committed. Regenerate them
 node tools/scripts/export-icons.mjs
 ```
 
+### Screenshots
+
+The README's screenshots are drawn by the real terminal UI on a made-up home
+(`crates/aioptim/tests/screenshots.rs`), never on real sessions. Regenerate them when a screen they
+show changes, and look at them before you commit:
+
+```sh
+node tools/scripts/screenshots.mjs    # → assets/images/screenshots; needs the JetBrains Mono font
+```
+
+---
+
+## Dependencies
+
+Every copy of the binary carries the licences of the crates in it. After a change to `Cargo.lock`:
+
+```sh
+node tools/scripts/third-party.mjs    # rewrites the second half of THIRD_PARTY_NOTICES.md
+```
+
+It stops at a crate that can't be used under MIT, until someone has read its licence. CI fails when
+the list is out of date.
+
 ---
 
 ## Release process
@@ -268,8 +294,13 @@ Releases are cut by CI with [Nx Release](https://nx.dev/features/manage-releases
 conventional commits:
 
 ```sh
-pnpm release:dry    # preview the next version and changelog locally
+pnpm release:dry    # preview the next version and changelog locally; changes nothing
+pnpm smoke:npm      # pack the npm packages, install them and run aioptim through npx
 ```
+
+A crate ships only its own folder, so `LICENSE` and `THIRD_PARTY_NOTICES.md` in each are links to the
+root's. A release rewrites the crates' `Cargo.toml` without its comments, so an explanation that must
+last goes elsewhere.
 
 The crates and the npm package (`packages/aioptim`) share one version. A `fix` or `feat` commit
 releases only when it touches one of them: a change to `tools/scripts` or the workflows alone ships

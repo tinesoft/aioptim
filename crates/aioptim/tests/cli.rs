@@ -165,3 +165,30 @@ fn a_bad_setting_is_reported_and_does_not_stop_it() {
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("min_sessions must be a number from 1"));
 }
+
+/// Each harness with its tier, and each rule: the README's tables follow
+/// the code.
+#[test]
+fn the_readme_lists_every_harness_and_rule() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let rows: Vec<Vec<&str>> = readme
+        .lines()
+        .filter(|l| l.starts_with('|'))
+        .map(|l| l.trim_matches('|').split('|').map(str::trim).collect())
+        .collect();
+    let sources = Machine::new().ok(&["sources"]);
+    for h in aioptim_core::HarnessId::all() {
+        let code = format!("`{}`", h.code);
+        let row = rows.iter().find(|r| r.get(1) == Some(&code.as_str()));
+        let row = row.unwrap_or_else(|| panic!("{} is not in the README", h.name));
+        let line = sources.lines().find(|l| l.starts_with(h.code)).unwrap();
+        assert_eq!(row[0], h.name);
+        assert!(line.contains(&format!(" {} ", row[2])), "{row:?}: {line}");
+    }
+    let rules = aioptim_core::RuleId::ALL.into_iter();
+    for rule in rules.filter(|r| !r.is_retro()) {
+        let name = format!("`{}`", rule.name());
+        assert!(rows.iter().any(|r| r[0] == name), "{name}");
+    }
+}

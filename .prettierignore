@@ -20,3 +20,6 @@
 
 # Its second half is written by tools/scripts/third-party.mjs
 /THIRD_PARTY_NOTICES.md
+
+# The MSI installer: prettier has no parser for it
+/crates/aioptim/wix
