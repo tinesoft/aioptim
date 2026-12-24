@@ -76,7 +76,12 @@ fn lost(before: &Call, sent: Option<DateTime<Utc>>, call: &Call) -> Option<(&'st
     if idle > kept {
         return None;
     }
-    let tokens = (context - b.cache_read).min(b.cache_write + b.cache_write_1h);
+    // Some providers fill the cache without charging for it, and bill the context as fresh input.
+    let written = match b.cache_write + b.cache_write_1h {
+        0 => b.input,
+        n => n,
+    };
+    let tokens = (context - b.cache_read).min(written);
     let cause = if before.model == call.model {
         NO_CAUSE
     } else {

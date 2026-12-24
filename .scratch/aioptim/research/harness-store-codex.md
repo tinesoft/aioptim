@@ -337,3 +337,29 @@ How to get them:
   and `git.repository_url`. `git_sha`, `git_branch` and `git_origin_url` are the **SQLite**
   `threads` column names.
 - **Model.** The model is not in `session_meta`. It is in `turn_context`.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 02, from the source at `f70b6e7`. **Not checked on a real session.**
+
+- **Tokens, newer versions.** A `token_usage_record` line per response: `response_id`, `model`,
+  `usage`. It is written when the response ends, before the tool outputs.
+- **Tokens, older versions.** `event_msg` `token_count`, after the tool outputs.
+  `info.last_token_usage` is the response, `info.total_token_usage` the running total. The line is
+  repeated with the same total when only the rate limits change. A file with usage records also has
+  these, so only one of the two can be counted.
+- **What the numbers mean.** `input_tokens` includes `cached_input_tokens` and
+  `cache_write_input_tokens`. `output_tokens` includes the reasoning. A provider can report no
+  cache writes; context sent again then shows as fresh input.
+- **Exit code and time.** In the output the model saw: lines such as `Process exited with code N`
+  (or `Exit code: N`) and `Wall time: N seconds`, up to `Output:`. The oldest versions wrote JSON
+  with `metadata.exit_code` and `metadata.duration_seconds`. The wall time leaves out the wait for
+  approval, which the record times include.
+- **Long commands.** `Process running with session ID N` means the command outlived its call. A later
+  `write_stdin` with that `session_id` reports the exit.
+- **Paginated history and code mode.** `item_completed` holds `CommandExecution`, `FileChange` and
+  `McpToolCall` items. A command run by an `exec` script appears only there.
+- **Reads.** There is no read tool. aioptim takes a shell line that does nothing but show one file
+  (`cat`, `nl`, `head`, `sed -n`) as a read of those lines, unless its output was cut.
+- **Usage limit.** `task_complete` with `error.codex_error_info` = `usage_limit_exceeded`.
+- **Moves.** Compressing and archiving rename the file, so its path isn't stable.

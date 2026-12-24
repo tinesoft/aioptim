@@ -12,6 +12,7 @@ use crate::model::{HarnessId, Session};
 use crate::Env;
 
 mod claude_code;
+mod codex;
 mod common;
 mod opencode;
 mod snapshot;
@@ -133,7 +134,7 @@ pub(crate) trait Adapter: Sync {
     fn read(&self, file: &StoreFile, from: &Path, only: Option<&HashSet<&str>>) -> ReadFile;
 }
 
-static REGISTRY: &[&dyn Adapter] = &[&claude_code::ClaudeCode, &opencode::OpenCode];
+static REGISTRY: &[&dyn Adapter] = &[&claude_code::ClaudeCode, &codex::Codex, &opencode::OpenCode];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {
     REGISTRY

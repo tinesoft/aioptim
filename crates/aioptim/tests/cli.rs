@@ -80,7 +80,7 @@ fn sources_show_what_was_found() {
     let claude = out.lines().nth(1).unwrap();
     assert!(claude.starts_with("cla  Claude Code"), "{claude}");
     assert!(claude.ends_with("2  ~/.claude/projects"), "{claude}");
-    assert!(out.contains("cdx  Codex CLI        full              -  not read yet"));
+    assert!(out.contains("kil  Kilo Code        tokens            -  not read yet"));
     assert_eq!(m.ok(&["sources", "--json"]).lines().count(), 19);
 }
 

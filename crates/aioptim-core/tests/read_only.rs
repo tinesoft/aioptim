@@ -7,6 +7,7 @@ use std::path::Path;
 
 use aioptim_core::HarnessId;
 use common::opencode::{database, root, Chat};
+use common::rollout::Rollout;
 use common::{output, snapshot, Machine};
 use serde_json::json;
 
@@ -33,6 +34,18 @@ fn stores_and_projects_stay_untouched() {
             .calls(1);
     });
     let home = m.home.path();
+    for n in [1, 2] {
+        let mut r = Rollout::new(n, &m.project());
+        for _ in 0..3 {
+            r.exec("cat b.rs", 0, 1, &output(5000));
+        }
+        r.calls(1);
+        if n == 1 {
+            r.save(home);
+        } else {
+            r.save_archived(home);
+        }
+    }
     // Open during the scan, as a running opencode keeps it: the sessions are in its `-wal` file.
     let db = database(home);
     for id in ["ses_a", "ses_b"] {
@@ -49,7 +62,10 @@ fn stores_and_projects_stay_untouched() {
     let after = snapshot(home);
     set_read_only(home, false); // so the temp dir can be removed
                                 // One re-read in each harness, and the dead path.
-    assert_eq!(report.findings.len(), 3);
-    assert_eq!(report.harnesses, [HarnessId::Cla, HarnessId::Opc]);
+    assert_eq!(report.findings.len(), 4);
+    assert_eq!(
+        report.harnesses,
+        [HarnessId::Cla, HarnessId::Cdx, HarnessId::Opc]
+    );
     assert!(before == after, "something under the home changed");
 }

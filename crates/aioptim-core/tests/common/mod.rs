@@ -2,6 +2,7 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod opencode;
+pub mod rollout;
 pub mod transcript;
 
 use std::path::{Path, PathBuf};

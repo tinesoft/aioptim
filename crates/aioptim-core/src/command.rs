@@ -1,6 +1,10 @@
 //! Shell commands, reduced to what identifies them, so the same command counts as one across
 //! runs with different flags, folders and pipes.
 
+use std::path::PathBuf;
+
+use crate::model::LineRange;
+
 /// Programs that say little about what the command line is for.
 const PREPARE: &[&str] = &[
     "cd", "pushd", "popd", "export", "source", ".", "set", "echo", "mkdir", "true", "sleep",
@@ -411,6 +415,83 @@ pub(crate) fn printer(line: &str) -> Option<(String, bool)> {
         }
     }
     real.or(inline).map(|name| (name, others == 1))
+}
+
+/// The file a line shows, and which lines of it, when that is all the line does: `cat a.rs`,
+/// `sed -n '10,40p' a.rs`, `nl -ba a.rs | sed -n '10,40p'`. For harnesses without a read tool.
+pub(crate) fn file_read(line: &str) -> Option<(PathBuf, LineRange)> {
+    let (line, piped) = match line.rsplit_once('|') {
+        Some((head, tail)) => match commands(tail).as_slice() {
+            [words] => (
+                head,
+                Some(shown(words).filter(|(file, _)| file.is_none())?.1),
+            ),
+            _ => return None,
+        },
+        None => (line, None),
+    };
+    if line.contains(['|', '>', '<', '`']) {
+        return None;
+    }
+    let mut folder = PathBuf::new();
+    let mut found = None;
+    for words in commands(line) {
+        match words.as_slice() {
+            [cd, to] if cd == "cd" && found.is_none() => folder.push(to),
+            _ if found.is_some() => return None,
+            _ => found = Some(shown(&words)?),
+        }
+    }
+    let (file, range) = found?;
+    let file = file.filter(|f| !f.contains(['*', '?', '$', '{']))?;
+    let range = match (range, piped) {
+        (range, None) => range,
+        (LineRange::Whole, Some(piped)) => piped,
+        _ => return None,
+    };
+    Some((folder.join(file), range))
+}
+
+/// The only file a `cat`, `nl`, `head` or `sed -n` shows, if it names one, and its lines.
+fn shown(words: &[String]) -> Option<(Option<String>, LineRange)> {
+    let (program, args) = words.split_first()?;
+    let mut range = LineRange::Whole;
+    let mut files = vec![];
+    match program.as_str() {
+        "cat" | "nl" => files.extend(args.iter().filter(|a| !a.starts_with('-'))),
+        "head" => {
+            let mut count = 10;
+            let mut args = args.iter();
+            while let Some(arg) = args.next() {
+                match arg.strip_prefix('-') {
+                    Some("n") => count = args.next()?.parse().ok()?,
+                    Some(n) => count = n.trim_start_matches('n').parse().ok()?,
+                    None => files.push(arg),
+                }
+            }
+            range = LineRange::Lines(1, count);
+        }
+        "sed" => {
+            let [flag, script, rest @ ..] = args else {
+                return None;
+            };
+            let lines = script.strip_suffix('p').filter(|_| flag == "-n")?;
+            let (from, to) = lines.split_once(',').unwrap_or((lines, lines));
+            let to = if to == "$" {
+                u64::MAX
+            } else {
+                to.parse().ok()?
+            };
+            range = LineRange::Lines(from.parse().ok()?, to);
+            files.extend(rest);
+        }
+        _ => return None,
+    }
+    match files.as_slice() {
+        [] => Some((None, range)),
+        [file] => Some((Some((*file).clone()), range)),
+        _ => None,
+    }
 }
 
 /// The time the line sleeps on purpose. `None` when it waits for something else to finish, so
