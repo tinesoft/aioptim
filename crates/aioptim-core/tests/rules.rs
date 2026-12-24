@@ -25,8 +25,9 @@ fn reading_the_same_file_three_times_is_a_finding() {
     assert_eq!(f.evidence[0].title.as_deref(), Some("please do s1"));
     assert_eq!(f.fix.kind, FixKind::Pointer);
     assert_eq!(f.fix.target.as_deref(), Some("AGENTS.md"));
-    // The new line, 33 tokens, is written once and read on 4 later calls in both sessions.
-    let line = 33.0 * (1.25 + 4.0 * 0.05) * 2.0;
+    // The new line, 33 tokens, and the 5 that link to AGENTS.md are written once and read on 4
+    // later calls in both sessions.
+    let line = 38.0 * (1.25 + 4.0 * 0.05) * 2.0;
     // The second read is written once (1.25) and read from the cache on two later calls (0.05
     // each); the third is written once and read once. Two sessions.
     let each = 5000.0 * (1.25 + 2.0 * 0.05) + 5000.0 * (1.25 + 0.05);
@@ -609,4 +610,48 @@ fn agents_md_counts_for_claude_code_only_when_it_is_imported() {
         m.finding(RuleId::StaleLine).title,
         "Fix 1 path in AGENTS.md that does not exist"
     );
+}
+
+/// Two sessions that read a file again and again, and `n` in all, in a project with an AGENTS.md
+/// of about `tokens` that Claude Code doesn't load.
+fn unlinked(tokens: usize, n: usize) -> Machine {
+    let m = Machine::new();
+    m.write("src/app.rs", "");
+    m.write("AGENTS.md", &format!("# Shop\n\n{}\n", output(tokens)));
+    m.write("CLAUDE.md", "Be brief.\n");
+    m.twice(|t| {
+        for _ in 0..3 {
+            t.read("src/app.rs", 5000);
+        }
+        t.calls(2);
+    });
+    for i in 2..n {
+        m.session(&format!("more{i}")).calls(3).save(m.home.path());
+    }
+    m
+}
+
+#[test]
+fn loading_agents_md_at_last_is_part_of_what_a_fix_costs() {
+    let m = unlinked(1000, 2);
+    let f = m.finding(RuleId::ReRead);
+    assert_eq!(f.fix.edits.len(), 2, "the line, and the link to it");
+    // Without the file, the same finding saves more by what the file costs.
+    let small = unlinked(1, 2).finding(RuleId::ReRead);
+    let more = f.fix.always_loaded - small.fix.always_loaded;
+    assert!(more > 900);
+    let lost = small.saving.tokens.unwrap() - f.saving.tokens.unwrap();
+    // 5 calls in 2 sessions: written once, then read.
+    let want = 2.0 * more as f64 * (1.25 + 4.0 * 0.05);
+    assert!((lost as f64 - want).abs() < 2.0, "{lost} is not {want}");
+}
+
+#[test]
+fn a_link_that_costs_more_than_the_fix_saves_is_not_proposed() {
+    let m = unlinked(9000, 10);
+    let f = m.finding(RuleId::ReRead);
+    assert_eq!(f.fix.target.as_deref(), Some("CLAUDE.md"));
+    assert_eq!(f.fix.edits.len(), 1, "{:#?}", f.fix.edits);
+    assert!(f.fix.always_loaded < 100);
+    assert!(f.saving.tokens.unwrap() > 0);
 }

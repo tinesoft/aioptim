@@ -70,7 +70,9 @@ fn a_call_that_need_not_be_made_reads_no_big_output_again() {
     let p = m.only();
     let apart = sum(&p, &[RuleId::BigOutput, RuleId::SerialCalls]);
     // One response could have asked for the 4 files, so 3 calls go in each session.
-    close(together(&p), apart - 2.0 * 3.0 * 29_000.0 * READ);
+    // Both fixes link to AGENTS.md: 5 tokens, sent with 7 calls.
+    let link = 2.0 * 5.0 * (1.25 + 6.0 * READ);
+    close(together(&p), apart - 2.0 * 3.0 * 29_000.0 * READ + link);
 }
 
 #[test]

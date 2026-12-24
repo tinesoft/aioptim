@@ -35,6 +35,31 @@ fn the_sum_beside_a_session_is_its_tokens() {
 }
 
 #[test]
+fn a_new_line_costs_something_when_only_a_sum_is_recorded() {
+    let m = Machine::new();
+    m.price(MODEL);
+    let big = |c: &mut Chat| {
+        c.tool("Grep", json!({"pattern": "x"}), 1, &output(12_000), false)
+            .say(MODEL);
+    };
+    twice(&m, big);
+    let f = m.finding(RuleId::BigOutput);
+    // 11,000 tokens are written once in 2 sessions. The line is sent with the 2 calls that each
+    // session shows: written once, then read.
+    let line = f.fix.always_loaded as f64;
+    let saved = 2.0 * (11_000.0 * 2.0 - line * 2.1);
+    assert_eq!(f.saving.tokens, Some(saved as u64));
+    assert!(f.fix.text.contains("may cost more"), "{}", f.fix.text);
+
+    // The same line in 1,000 more sessions would cost more than it saves.
+    for n in 3..1000 {
+        let mut c = Chat::new(n, &m.project());
+        c.say(MODEL).say(MODEL).save(m.home.path());
+    }
+    assert!(m.findings(RuleId::BigOutput).is_empty());
+}
+
+#[test]
 fn tokens_shared_by_two_models_have_no_price() {
     let m = Machine::new();
     m.price(MODEL);

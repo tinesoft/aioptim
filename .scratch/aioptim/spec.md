@@ -148,7 +148,7 @@ Tokens are weighted by price, because a cached token costs far less than a fresh
 - **The size of a tool result** is not recorded, so it is estimated at 2.4 characters per token, as measured on real Claude Code sessions.
 - **Time** is active time: the length of a command or a model turn. Gaps while the user is away do not count.
 - **Impact** is the larger of two shares: the finding’s share of the project’s weighted tokens, and its share of active time. 5% or more is high, 2.5% or more is medium, the rest is low.
-- **The cost of a fix** is subtracted from its saving. A new line in an always-loaded file costs its tokens in every session.
+- **The cost of a fix** is subtracted from its saving. A new line in an always-loaded file costs its tokens in every session, and so does an `AGENTS.md` that the fix makes Claude Code load. A session that only records a sum of its tokens counts with the calls it shows, and the finding then says that the line may cost more.
 - **Totals say “up to”.** Two findings can claim the same tokens or the same time, so a total counts each once. It can be smaller than the sum of its findings.
 - **Dollars** are labelled “at API prices”. Harnesses marked as a subscription show none.
 
@@ -184,7 +184,7 @@ Rules only write a hook, lint or CI change for setups they recognise, such as hu
 - Keep each meaning in one place.
 - Use one short instruction per line, under the heading where it belongs.
 
-Rules may add, remove or move lines. Only the retro may propose rewording or restructuring. New lines go in the file the repo already uses. When there are several, `AGENTS.md` becomes the single source and the others point to it.
+Rules may add, remove or move lines. Only the retro may propose rewording or restructuring. New lines go in the file the repo already uses. When there are several, `AGENTS.md` becomes the single source and the others point to it. When loading it would cost more than the fix saves, the line goes in the file the harness already loads.
 
 ## LLM retro
 

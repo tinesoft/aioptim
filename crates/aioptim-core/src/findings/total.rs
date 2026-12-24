@@ -21,6 +21,8 @@ pub(crate) struct Claim {
     pub read_again: Vec<(i64, f64)>,
     /// What the fix adds to the sessions, weighted. It is taken off already in `Finding::saving`.
     pub cost: f64,
+    /// The same, for loading an `AGENTS.md` that was there. That is done once for every fix.
+    pub link: f64,
 }
 
 /// What some hits of one session wasted together.
@@ -78,7 +80,7 @@ pub(super) fn total<'a>(
     let mut loaded: HashMap<i64, f64> = HashMap::new();
     let mut read_again: HashMap<i64, f64> = HashMap::new();
     let mut lines = HashSet::new();
-    let mut cost = 0.0;
+    let (mut cost, mut link) = (0.0, 0.0_f64);
     for claim in claims {
         hits.extend(&claim.hits);
         let all: u64 = claim.lines.iter().map(|(.., tokens)| tokens).sum();
@@ -92,6 +94,7 @@ pub(super) fn total<'a>(
         };
         // A line that is gone needs no better text either.
         cost += claim.cost * share;
+        link = link.max(claim.link);
         for (row, weighted) in &claim.loaded {
             *loaded.entry(*row).or_default() += weighted * share;
         }
@@ -106,15 +109,15 @@ pub(super) fn total<'a>(
         let again = read_again.get(&row.id).copied().unwrap_or(0.0);
         let sum = together(row, &w, |hit| hits.contains(&(row.id, hit)), again);
         ms += sum.ms;
-        let (mut calls, mut spent) = (0, 0.0);
-        for (model, n, usage) in &row.usage {
-            calls += n;
-            spent += setting.prices.weights(model).weigh(usage);
-        }
+        let spent = row.usage.iter();
+        let spent: f64 = spent
+            .map(|(model, _, usage)| setting.prices.weights(model).weigh(usage))
+            .sum();
         let mut saved = sum.weighted;
         if let Some(loaded) = loaded.get(&row.id) {
             // A call that isn't made loads nothing.
-            let sent = w.write + calls.saturating_sub(1) as f64 * w.read;
+            let calls = row.calls().unwrap_or(1);
+            let sent = w.write + (calls - 1) as f64 * w.read;
             let gone = sum.calls.min(calls) as f64 * w.read / sent.max(w.read);
             saved += loaded * (1.0 - gone).max(0.0);
         }
@@ -133,7 +136,7 @@ pub(super) fn total<'a>(
             dollars(row, model, saved, setting.config, setting.prices),
         );
     }
-    let left = (weighted - cost).max(0.0);
+    let left = (weighted - cost - link).max(0.0);
     let share = |part: f64, all: f64| (all > 0.0).then(|| (part / all).min(1.0));
     Saving {
         tokens: totals.has_tokens.then_some(left as u64),

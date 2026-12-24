@@ -22,8 +22,9 @@ fn a_file_over_1500_lines_read_whole_is_a_finding() {
     let f = m.finding(RuleId::WholeRead);
     assert_eq!(f.title, "Search i18n/en.json instead of reading it whole");
     assert_eq!(f.evidence[0].label, "1501 lines");
-    // 1,000 tokens stay for the part that is needed; the new line is 32, sent with 2 calls.
-    let saved = 2.0 * (8000.0 * 1.25 - 32.0 * 1.3);
+    // 1,000 tokens stay for the part that is needed; the new line is 32 and
+    // the link to AGENTS.md 5, sent with 2 calls.
+    let saved = 2.0 * (8000.0 * 1.25 - 37.0 * 1.3);
     assert_eq!(f.saving.tokens, Some(saved as u64));
 }
 

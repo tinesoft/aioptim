@@ -15,7 +15,7 @@ use crate::rules::{Found, Hit, RuleId, Waste};
 use crate::Result;
 
 /// Bump when an adapter or a rule reads a session differently: every store file is read again.
-const READER_VERSION: i64 = 10;
+const READER_VERSION: i64 = 11;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS files (
@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS overlaps (
     session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, first INTEGER NOT NULL,
     second INTEGER NOT NULL, third INTEGER, carried INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS overlaps_session ON overlaps(session);
+CREATE TABLE IF NOT EXISTS summed (
+    session INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, calls INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS calls (
     id INTEGER PRIMARY KEY, session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS calls_session ON calls(session);
@@ -109,7 +111,11 @@ pub(crate) struct SessionRow {
     pub started: DateTime<Utc>,
     pub updated: DateTime<Utc>,
     pub active_ms: u64,
+    /// By model: how many calls, and their tokens. No calls for a sum that doesn't say.
     pub usage: Vec<(String, u64, Usage)>,
+    /// For a session that only records a sum of its tokens, the calls it shows. It may have made
+    /// more.
+    pub summed: Option<u64>,
     pub hits: Vec<HitRow>,
     /// The subjects of 2 or 3 of the hits, and the `Waste::carried` that each of them counts.
     pub overlaps: Vec<([Option<i64>; 3], u64)>,
@@ -126,6 +132,15 @@ pub(crate) struct HitRow {
     pub count: u64,
     pub waste: Waste,
     pub ms: u64,
+}
+
+impl SessionRow {
+    /// How many calls sent what every call loads, as far as the session says; `None` when it
+    /// records no tokens.
+    pub fn calls(&self) -> Option<u64> {
+        let calls = self.usage.iter().map(|(_, n, _)| n).sum();
+        Some(self.summed.unwrap_or(calls)).filter(|n| *n > 0)
+    }
 }
 
 pub(crate) fn hash(parts: &[&str]) -> i64 {
@@ -235,6 +250,7 @@ impl Db {
                 active_ms: r.get(7)?,
                 started: DateTime::from_timestamp_millis(r.get(8)?).unwrap_or_default(),
                 usage: vec![],
+                summed: None,
                 hits: vec![],
                 overlaps: vec![],
             });
@@ -258,6 +274,13 @@ impl Db {
                         cache_write_1h: r.get(7)?,
                     },
                 ));
+            }
+        }
+        let mut s = self.conn.prepare("SELECT session, calls FROM summed")?;
+        let mut rows = s.query([])?;
+        while let Some(r) = rows.next()? {
+            if let Some(&i) = at.get(&r.get::<_, i64>(0)?) {
+                out[i].summed = Some(r.get(1)?);
             }
         }
         let mut s = self.conn.prepare(
@@ -466,6 +489,14 @@ impl Writer<'_> {
                 }
                 None => usage.push((model, calls, u)),
             }
+        }
+        if !usage.is_empty() && usage.iter().all(|(_, n, _)| *n == 0) {
+            let calls = session.events.iter();
+            let calls = calls.filter(|e| matches!(e, Event::Call(_))).count();
+            self.conn.execute(
+                "INSERT INTO summed VALUES (?1, ?2)",
+                params![id, calls as u64],
+            )?;
         }
         for (model, n, u) in usage {
             self.conn.execute(

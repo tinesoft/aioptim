@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{clip, Said, Scope, MAX_TITLE};
+use super::{clip, Said, Scope, Seen, MAX_TITLE};
 use crate::command;
 use crate::fix::{Change, Fix, FixKind, LineChange};
 use crate::model::HarnessId;
@@ -186,11 +186,11 @@ fn runs_hooks(command: &str) -> bool {
 }
 
 /// `None` when the setup already has the fix.
-pub(super) fn fix(hit: &Hit, scope: &Scope) -> Option<Fix> {
+pub(super) fn fix(hit: &Hit, scope: &Scope, seen: &[Seen]) -> Option<Fix> {
     let subject = redact(&hit.subject);
     let file = scope.root.map(setup::instructions_file);
     let line = |kind, text: &str, heading: &str, line: String| {
-        scope.agent_line(Fix::new(kind, text), heading, line)
+        scope.agent_line(Fix::new(kind, text), heading, line, seen)
     };
     Some(match hit.rule {
         RuleId::ReRead | RuleId::WholeRead => line(

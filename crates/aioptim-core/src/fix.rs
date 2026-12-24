@@ -44,7 +44,8 @@ pub struct Fix {
     pub brief: Option<String>,
     /// It changes something every project shares, so the user has to know.
     pub global: bool,
-    /// The part of `always_loaded` that comes from loading a file that was there already.
+    /// The part of `always_loaded` that comes from loading a file that was there already. Only
+    /// Claude Code didn't load it.
     #[serde(skip)]
     pub(crate) linked: i64,
 }

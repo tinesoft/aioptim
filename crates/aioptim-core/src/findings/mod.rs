@@ -459,7 +459,7 @@ impl<'a> Scope<'a> {
                 continue; // every session that shows it is gone
             };
             let (title, why, possible) = describe(&hit, self);
-            let Some(fix) = fix(&hit, self) else {
+            let Some(fix) = fix(&hit, self, &seen) else {
                 continue; // it is already done
             };
             let said = Said {
@@ -637,61 +637,93 @@ impl<'a> Scope<'a> {
     /// Takes the cost of a new line in every session off the saving. False when the line would
     /// cost more tokens than it saves, and saves no time.
     fn pays(&self, f: &mut Finding) -> bool {
-        // Loading AGENTS.md at last isn't the price of one line in it.
-        let added = f.fix.always_loaded - f.fix.linked;
-        let (Some(saved), true) = (f.saving.tokens, added > 0) else {
+        let (line, link) = self.cost(&f.fix);
+        let (Some(saved), true) = (f.saving.tokens, line + link > 0.0) else {
             return true;
         };
-        let cost: f64 = self
-            .rows
-            .iter()
-            .filter_map(|row| self.loaded(row, added as u64))
-            .sum();
         if saved == 0 {
             return true; // its worth isn't in tokens
         }
-        let left = (saved as f64 - cost).max(0.0);
-        f.claim.cost = saved as f64 - left;
+        let saved = saved as f64;
+        f.claim.cost = line.min(saved);
+        f.claim.link = link.min(saved - f.claim.cost);
+        let left = saved - f.claim.cost - f.claim.link;
         f.saving.tokens = Some(left as u64);
-        f.saving.usd = f.saving.usd.map(|usd| usd * left / saved as f64);
-        f.saving.token_share = f.saving.token_share.map(|s| s * left / saved as f64);
+        f.saving.usd = f.saving.usd.map(|usd| usd * left / saved);
+        f.saving.token_share = f.saving.token_share.map(|s| s * left / saved);
+        if self.rows.iter().any(|r| r.summed.is_some()) {
+            f.fix.text.push_str(
+                " The line may cost more than is counted here: some sessions record a sum of \
+                 their tokens, not each call.",
+            );
+        }
         left > 0.0 || f.saving.ms > 0
     }
 
+    /// The weighted cost of what a fix adds to the sessions: its own line, and an `AGENTS.md` that
+    /// Claude Code then loads.
+    fn cost(&self, fix: &Fix) -> (f64, f64) {
+        let of = |tokens: i64, harness: Option<HarnessId>| -> f64 {
+            let rows = self.rows.iter();
+            let rows = rows.filter(|r| tokens > 0 && harness.is_none_or(|h| h == r.harness));
+            rows.filter_map(|r| self.loaded(r, tokens as u64)).sum()
+        };
+        (
+            of(fix.always_loaded - fix.linked, None),
+            of(fix.linked, Some(HarnessId::Cla)),
+        )
+    }
+
     /// The weighted cost of text that a session loads from its first call to its last; `None` when
-    /// it doesn't record the tokens of its calls.
+    /// it doesn't record tokens. At least that for a session that only records a sum.
     fn loaded(&self, row: &SessionRow, tokens: u64) -> Option<f64> {
-        let calls: u64 = row.usage.iter().map(|(_, n, _)| n).sum();
         let waste = Waste {
             entered: tokens,
-            carried: tokens * calls.saturating_sub(1),
+            carried: tokens * (row.calls()? - 1),
             rewritten: 0,
         };
-        (calls > 0).then(|| weigh(&waste, &self.setting.prices.weights(main_model(row))))
+        Some(weigh(&waste, &self.setting.prices.weights(main_model(row))))
     }
 
     /// One new line in the project's agent file. When that is an `AGENTS.md` that Claude Code
-    /// doesn't load, its own file gets a line that points there.
-    fn agent_line(&self, fix: Fix, heading: &str, line: String) -> Fix {
+    /// doesn't load, its own file gets a line that points there. When loading `AGENTS.md` would
+    /// cost more than the sessions in `seen` wasted, the line goes where they load it already.
+    fn agent_line(&self, fix: Fix, heading: &str, line: String, seen: &[Seen]) -> Fix {
         let file = self.root.map(setup::instructions_file);
-        let fix = fix.line(file, heading, line);
         let claude = self.rows.iter().any(|r| r.harness == HarnessId::Cla);
         let link = self
             .root
             .filter(|_| claude && file == Some("AGENTS.md"))
             .and_then(|root| Some((root, setup::claude_link(root)?)));
         let Some((root, (claude, link))) = link else {
-            return fix;
+            return fix.line(file, heading, line);
         };
         let text = std::fs::read_to_string(root.join("AGENTS.md")).unwrap_or_default();
         let linked = (estimate_tokens(&text) + estimate_tokens(link)) as i64;
-        let always_loaded = fix.always_loaded + linked;
-        let lines = vec![link.to_owned()];
-        Fix {
-            always_loaded,
+        let both = fix.clone().line(file, heading, line.clone());
+        let both = Fix {
+            always_loaded: both.always_loaded + linked,
             linked,
-            ..fix.edit(claude, Change::Append { lines })
+            ..both.edit(
+                claude,
+                Change::Append {
+                    lines: vec![link.to_owned()],
+                },
+            )
+        };
+        let (cost, more) = self.cost(&both);
+        let wasted: f64 = seen.iter().map(|s| s.weighted).sum();
+        if text.is_empty() || wasted > cost + more {
+            return both;
         }
+        let of_claude = seen.iter().filter(|s| s.row.harness == HarnessId::Cla);
+        let of_claude: f64 = of_claude.map(|s| s.weighted).sum();
+        let own = if of_claude * 2.0 >= wasted {
+            claude
+        } else {
+            "AGENTS.md"
+        };
+        fix.line(Some(own), heading, line)
     }
 
     /// The sessions that hold a fact, by the session the user started.

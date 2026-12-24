@@ -866,6 +866,7 @@ impl<'a> Scope<'a> {
                 Fix::new(FixKind::Rule, "Put what is known in the subagent's task."),
                 "Working in this repo",
                 line,
+                &seen,
             ),
         };
         let mut finding = self.finding(RuleId::CostlySubagent, REPEATED_READS, said, &seen, shown);
