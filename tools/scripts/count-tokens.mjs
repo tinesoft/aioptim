@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -258,7 +258,8 @@ const kiloDatabase = opencodeStore(
 /**
  * One entry per harness. `files` lists the store files; `session` names the one the user started;
  * `read` gives each response's model and tokens by id, and the harness's own totals by model when
- * it records them. Write `read` from the store, not from the adapter: it is there to disagree.
+ * it records them. It gets the file's text and path. Tokens that no call is recorded for have
+ * `calls: 0`. Write `read` from the store, not from the adapter: it is there to disagree.
  *
  * A store with many sessions in one file has `database` in place of `session` and `read`: it gives
  * the same for each session, with its `id`, from an open copy of the file. A harness with both kinds
@@ -599,6 +600,89 @@ export const HARNESSES = {
             file.endsWith('ui_messages.json')
                 ? readTask(text, taskHistory(file), false)
                 : readTalk(text, manifest(file).model),
+    },
+    qwen: {
+        files() {
+            const roots = [
+                process.env.QWEN_HOME ?? path.join(homedir(), '.qwen'),
+                process.env.QWEN_RUNTIME_DIR,
+            ];
+            return [...new Set(roots)]
+                .filter((r) => r && existsSync(path.join(r, 'projects')))
+                .map((r) => path.join(r, 'projects'))
+                .flatMap((dir) =>
+                    readdirSync(dir, { recursive: true })
+                        .filter((f) =>
+                            /[\\/](chats([\\/]archive)?[\\/][\da-f-]{32,36}|subagents[\\/].*)\.jsonl$/i.test(
+                                f,
+                            ),
+                        )
+                        .map((f) => path.join(dir, f)),
+                );
+        },
+        session(file) {
+            const [, parent] =
+                file.split(`${path.sep}subagents${path.sep}`) ?? [];
+            return parent
+                ? parent.split(path.sep)[0]
+                : path.basename(file, '.jsonl');
+        },
+        read(text, file = '') {
+            const beside = (suffix) => {
+                const other = file.replace(/\.jsonl$/, suffix);
+                return other !== file && existsSync(other)
+                    ? readFileSync(other, 'utf8')
+                    : '';
+            };
+            const meta = JSON.parse(beside('.meta.json') || '{}');
+            const responses = new Map();
+            // The prompt has the cached tokens in it. Reasoning can be beside the output.
+            const add = (id, model, calls, prompt, cached, total) =>
+                responses.set(id, {
+                    model,
+                    calls,
+                    input: prompt - cached,
+                    output: total - prompt,
+                    cache_read: cached,
+                    cache_write: 0,
+                });
+            const lines = `${text}\n${beside('.telemetry.json')}`.split('\n');
+            for (const line of lines) {
+                let r;
+                try {
+                    r = JSON.parse(line);
+                } catch {
+                    continue;
+                }
+                const u = r.usageMetadata;
+                if (r.type === 'assistant' && u?.promptTokenCount !== undefined)
+                    add(
+                        r.uuid,
+                        r.model ?? meta.model ?? '',
+                        1,
+                        u.promptTokenCount,
+                        u.cachedContentTokenCount ?? 0,
+                        u.totalTokenCount,
+                    );
+                // Requests outside the conversation have no assistant record.
+                const e = r.systemPayload?.uiEvent;
+                if (
+                    e?.['event.name'] === 'qwen-code.api_response' &&
+                    (e.timing_excluded ||
+                        e.permission_classifier ||
+                        e.prompt_id?.startsWith('compress-'))
+                )
+                    add(
+                        r.uuid,
+                        e.model,
+                        0,
+                        e.input_token_count,
+                        e.cached_content_token_count ?? 0,
+                        e.total_token_count,
+                    );
+            }
+            return { responses, own: null };
+        },
     },
 };
 

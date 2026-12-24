@@ -306,3 +306,58 @@ test('zed: a thread has one sum, compressed or not', () => {
         assert.deepEqual([...responses.values()], [sum]);
     db.close();
 });
+
+test('qwen: cached input is not fresh, and a compaction is no call', () => {
+    const records = [
+        {
+            uuid: 'a',
+            type: 'assistant',
+            model: 'qwen4-coder-plus',
+            usageMetadata: {
+                promptTokenCount: 10,
+                cachedContentTokenCount: 4,
+                candidatesTokenCount: 1,
+                thoughtsTokenCount: 2,
+                totalTokenCount: 13,
+            },
+        },
+        ...['x########0', 'compress-1'].map((prompt_id) => ({
+            uuid: prompt_id,
+            type: 'system',
+            systemPayload: {
+                uiEvent: {
+                    'event.name': 'qwen-code.api_response',
+                    model: 'qwen4-coder-plus',
+                    prompt_id,
+                    input_token_count: 5,
+                    total_token_count: 6,
+                },
+            },
+        })),
+    ];
+    const { responses } = HARNESSES.qwen.read(
+        records.map((r) => JSON.stringify(r)).join('\n'),
+    );
+    const model = 'qwen4-coder-plus';
+    assert.deepEqual(
+        [...responses.values()],
+        [
+            {
+                model,
+                calls: 1,
+                input: 6,
+                output: 3,
+                cache_read: 4,
+                cache_write: 0,
+            },
+            {
+                model,
+                calls: 0,
+                input: 5,
+                output: 1,
+                cache_read: 0,
+                cache_write: 0,
+            },
+        ],
+    );
+});
