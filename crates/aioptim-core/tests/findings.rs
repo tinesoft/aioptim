@@ -5,7 +5,7 @@ mod common;
 use std::fs;
 
 use aioptim_core::{Aioptim, Filter, HarnessId, RuleId};
-use common::{last_30_days, now, snapshot, Machine, Transcript};
+use common::{last_30_days, now, output, snapshot, Machine, Transcript};
 use serde_json::json;
 
 fn looping(t: &mut Transcript) {
@@ -114,7 +114,7 @@ fn a_call_belongs_to_one_finding_only() {
             t.fail(
                 "make e2e",
                 100,
-                &format!("error: refused\n{}", "abcd".repeat(12_000)),
+                &format!("error: refused\n{}", output(12_000)),
             );
         }
         t.calls(1);
@@ -225,7 +225,7 @@ fn secrets_never_reach_a_report_or_the_database() {
         for _ in 0..3 {
             t.fail("curl", 1, &format!("error: invalid key {secret}"));
         }
-        t.bash(&format!("./run-{secret}"), 1, &"abcd".repeat(11_000));
+        t.bash(&format!("./run-{secret}"), 1, &output(11_000));
         t.calls(1);
     });
     let mut named = Transcript::new(&format!("use {secret}"), &m.project(), 1);

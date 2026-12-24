@@ -36,6 +36,7 @@ fn commands(line: &str) -> Vec<Vec<String>> {
     let mut word = String::new();
     let mut started = false;
     let mut skip = false; // after a pipe or a redirection, until the next command
+    let mut heredocs: Vec<String> = vec![]; // whose text starts on the next line
     let mut chars = line.chars().peekable();
     macro_rules! end_word {
         () => {
@@ -76,6 +77,44 @@ fn commands(line: &str) -> Vec<Vec<String>> {
             '&' if chars.peek() == Some(&'>') => {
                 end_word!();
                 skip = true;
+            }
+            '<' if chars.peek() == Some(&'<') => {
+                end_word!();
+                skip = true;
+                chars.next();
+                if chars.peek() == Some(&'<') {
+                    chars.next(); // `<<<` is only a string
+                    continue;
+                }
+                while chars.peek().is_some_and(|n| matches!(n, '-' | ' ')) {
+                    chars.next();
+                }
+                let mut end = String::new();
+                while let Some(&n) = chars.peek() {
+                    if n.is_whitespace() || matches!(n, ';' | '&' | '|' | '>' | '<' | ')') {
+                        break;
+                    }
+                    if !matches!(n, '\'' | '"' | '\\') {
+                        end.push(n);
+                    }
+                    chars.next();
+                }
+                if !end.is_empty() {
+                    heredocs.push(end);
+                }
+            }
+            '\n' if !heredocs.is_empty() => {
+                end_word!();
+                for end in heredocs.drain(..) {
+                    while chars.peek().is_some() {
+                        let text: String = chars.by_ref().take_while(|n| *n != '\n').collect();
+                        if text.trim_start_matches('\t') == end {
+                            break;
+                        }
+                    }
+                }
+                skip = false;
+                all.push(vec![]);
             }
             '&' | ';' | '\n' => {
                 // `2>&1` is a redirection, not the end of a command.

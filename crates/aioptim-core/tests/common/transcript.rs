@@ -12,6 +12,11 @@ pub fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 10, 12, 0, 0).unwrap()
 }
 
+/// A tool result that takes `tokens`.
+pub fn output(tokens: usize) -> String {
+    "x".repeat(tokens * 12 / 5)
+}
+
 pub struct Transcript {
     id: String,
     cwd: PathBuf,
@@ -129,10 +134,34 @@ impl Transcript {
         self.tools += 1;
         let id = format!("toolu_{}_{}", self.id, self.tools);
         self.next_call(json!([{"type": "tool_use", "id": id, "name": name, "input": input}]));
-        self.pending += output.chars().count().div_ceil(4) as u64;
+        self.pending += (output.chars().count() * 5).div_ceil(12) as u64;
         self.wait(seconds);
         self.record(json!({"type": "user", "toolUseResult": output, "message": {"role": "user",
             "content": [{"type": "tool_result", "tool_use_id": id, "content": output, "is_error": error}]}}))
+    }
+
+    /// A shell command that changed `file`, as `sed -i` does.
+    pub fn bash_edit(&mut self, command: &str, file: &str) -> &mut Self {
+        let path = self.cwd.join(file);
+        self.bash(command, 1, "ok");
+        self.lines.last_mut().unwrap()["toolUseResult"] = json!({
+            "stdout": "ok", "stderr": "", "interrupted": false,
+            "bashEditDiff": {"changedFiles": [path], "files": [], "moreFiles": 0},
+        });
+        self
+    }
+
+    /// The last tool waited `seconds` for permission before it ran. Claude Code writes the
+    /// record before the tool's own.
+    pub fn waited(&mut self, seconds: i64) -> &mut Self {
+        let at = self.lines.len() - 2;
+        let asked = DateTime::parse_from_rfc3339(self.lines[at]["timestamp"].as_str().unwrap());
+        let started = asked.unwrap() + Duration::seconds(seconds);
+        let id = self.lines[at]["message"]["content"][0]["id"].clone();
+        let record = json!({"type": "call-started", "sessionId": self.id, "toolUseId": id,
+            "timestamp": started.to_rfc3339_opts(SecondsFormat::Millis, true)});
+        self.lines.insert(at, record);
+        self
     }
 
     /// A read whose result is about `tokens` long.
@@ -142,7 +171,7 @@ impl Transcript {
             "Read",
             json!({"file_path": path}),
             1,
-            &"abcd".repeat(tokens),
+            &output(tokens),
             false,
         )
     }

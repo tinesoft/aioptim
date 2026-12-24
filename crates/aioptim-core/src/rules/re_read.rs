@@ -41,6 +41,11 @@ pub(super) fn detect(t: &Timeline, root: Option<&Path>, taken: &mut HashSet<usiz
         match event {
             Event::Compaction { .. } => files.values_mut().for_each(File::reset),
             Event::Tool(tool) => {
+                for path in &tool.changed {
+                    if let Some(f) = files.get_mut(path) {
+                        f.reset();
+                    }
+                }
                 let Some(path) = &tool.file else { continue };
                 match tool.kind {
                     ToolKind::Edit => {

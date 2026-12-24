@@ -48,6 +48,9 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
         }
     };
     for (i, tool) in t.tools() {
+        if !tool.changed.is_empty() {
+            finish(&mut runs);
+        }
         match (tool.kind, tool.outcome) {
             (ToolKind::Edit, Outcome::Ok) => finish(&mut runs),
             (ToolKind::Shell, Outcome::Failed) => {
