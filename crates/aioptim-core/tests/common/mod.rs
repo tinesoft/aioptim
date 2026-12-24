@@ -1,6 +1,7 @@
 //! Shared helpers for tests that drive `aioptim-core` on a fake home.
 #![allow(dead_code, unused_imports)]
 
+pub mod aider;
 pub mod antigravity;
 pub mod cline;
 pub mod continue_dev;

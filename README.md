@@ -29,8 +29,8 @@ the sessions behind it, an estimated saving and a fix.
 > [!NOTE]
 > **Early version.** It reads Claude Code, Codex CLI, opencode, Kilo Code, Qwen Code, goose, Factory
 > Droid, Cline, Continue, Cursor, Copilot in VS Code and in its CLI, Grok Build, Vibe, Kiro,
-> Antigravity and Zed, shows findings and applies their fixes. Only Claude Code is checked on real
-> sessions, and no retro has run on a real harness yet. The other harnesses come next: see the
+> Antigravity, Zed and Aider, shows findings and applies their fixes. Only Claude Code is checked on
+> real sessions, and no retro has run on a real harness yet. The other harnesses come next: see the
 > [spec](.scratch/aioptim/spec.md). It is not on npm or crates.io yet.
 
 ## Install

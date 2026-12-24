@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::model::{HarnessId, Session};
 use crate::Env;
 
+mod aider;
 mod antigravity;
 mod claude_code;
 mod cline;
@@ -162,6 +163,10 @@ pub(crate) trait Adapter: Sync {
     fn stores(&self, env: &Env) -> Vec<PathBuf>;
     /// The store files to read, in a stable order.
     fn discover(&self, env: &Env) -> Vec<StoreFile>;
+    /// The store files in these projects, for a harness that keeps its sessions in the project.
+    fn in_projects(&self, _: &Env, _projects: &[PathBuf]) -> Vec<StoreFile> {
+        vec![]
+    }
     /// Reads one store file from `from`: the file itself, or its snapshot copy. A bad record is
     /// skipped and counted, never fatal. Of a store with many sessions, it may read `only` some.
     fn read(&self, file: &StoreFile, from: &Path, only: Option<&HashSet<&str>>) -> ReadFile;
@@ -185,6 +190,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &antigravity::Antigravity,
     &kiro::Kiro,
     &grok_build::GrokBuild,
+    &aider::Aider,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

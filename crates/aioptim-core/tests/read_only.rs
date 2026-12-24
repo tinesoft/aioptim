@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use aioptim_core::{HarnessId, RuleId};
+use common::aider::History;
 use common::antigravity::Conversation;
 use common::cline::Talk;
 use common::continue_dev;
@@ -179,14 +180,17 @@ fn stores_and_projects_stay_untouched() {
         }
         chat.say().end(grok::MODEL).save(home);
     }
+    let mut history = History::default();
+    history.start(0).prompt("please").say("ok");
+    history.save(&m.project());
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
     let after = snapshot(home);
     set_read_only(home, false); // so the temp dir can be removed
-                                // One re-read in each harness, and the dead path.
+                                // One re-read in each harness but Aider, which records none, and the dead path.
     let count = |rule| report.findings.iter().filter(|f| f.rule == rule).count();
-    assert_eq!(count(RuleId::ReRead), report.harnesses.len());
+    assert_eq!(count(RuleId::ReRead), report.harnesses.len() - 1);
     assert_eq!(count(RuleId::StaleLine), 1);
     assert_eq!(
         report.harnesses,
@@ -207,7 +211,8 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Vib,
             HarnessId::Kir,
             HarnessId::Agy,
-            HarnessId::Zed
+            HarnessId::Zed,
+            HarnessId::Aid
         ]
     );
     assert!(before == after, "something under the home changed");

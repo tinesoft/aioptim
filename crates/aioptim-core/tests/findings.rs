@@ -329,7 +329,8 @@ fn sources_list_every_harness() {
             "Vibe",
             "Kiro",
             "Antigravity",
-            "Zed"
+            "Zed",
+            "Aider"
         ]
     );
 }

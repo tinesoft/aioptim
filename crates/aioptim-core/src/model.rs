@@ -68,7 +68,7 @@ harnesses! {
     Agy "agy" "Antigravity" Tokens,
     Zed "zed" "Zed" Tokens,
     Dvn "dvn" "Devin" Behaviour,
-    Aid "aid" "Aider" Behaviour,
+    Aid "aid" "Aider" Tokens,
 }
 
 impl HarnessId {

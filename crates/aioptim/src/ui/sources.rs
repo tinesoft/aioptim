@@ -22,7 +22,7 @@ fn records(h: HarnessId) -> &'static str {
         Kir => "tool calls · errors",
         Agy => "tokens · cache · errors · timing",
         Dvn => "tool calls",
-        Aid => "chat text only",
+        Aid => "tokens (rounded) · edits · no message times",
     }
 }
 

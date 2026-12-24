@@ -1,5 +1,6 @@
 //! The facade the front ends use: scan the stores, then ask for findings or sources.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
@@ -97,28 +98,53 @@ impl Aioptim {
         let temp = self.db.snapshots();
         adapters::sweep(&temp);
         let known = self.db.stamps()?;
-        let mut files = 0;
-        let mut changed: Vec<(&'static dyn Adapter, StoreFile, Stamp)> = vec![];
+        let mut seen: HashSet<PathBuf> = HashSet::new();
+        let mut find = |adapter: &'static dyn Adapter, files: Vec<StoreFile>| {
+            let new = files.into_iter().filter(|f| seen.insert(f.path.clone()));
+            new.filter_map(|file| {
+                let stamp = Stamp::of(&file)?;
+                (known.get(&file.path) != Some(&stamp)).then_some((adapter, file, stamp))
+            })
+            .collect::<Vec<_>>()
+        };
+        let mut changed = vec![];
         for adapter in adapters::registry() {
-            for file in adapter.discover(&self.env) {
-                files += 1;
-                match Stamp::of(&file) {
-                    Some(stamp) if known.get(&file.path) != Some(&stamp) => {
-                        changed.push((*adapter, file, stamp));
-                    }
-                    _ => {}
-                }
-            }
+            changed.extend(find(*adapter, adapter.discover(&self.env)));
         }
+        let mut read = self.read_files(changed, 0, &temp, on_progress)?;
+        // Those sessions say where the projects are, which can hold sessions too.
+        let projects = self.db.projects()?;
+        let mut changed = vec![];
+        for adapter in adapters::registry() {
+            changed.extend(find(*adapter, adapter.in_projects(&self.env, &projects)));
+        }
+        if !changed.is_empty() {
+            read += self.read_files(changed, read, &temp, on_progress)?;
+        }
+        Ok(ScanSummary {
+            files: seen.len(),
+            read,
+        })
+    }
+
+    /// Reads these store files and measures their sessions, after the `before` files that this scan
+    /// has read already. Returns how many it read.
+    fn read_files(
+        &mut self,
+        mut changed: Vec<(&'static dyn Adapter, StoreFile, Stamp)>,
+        before: usize,
+        temp: &Path,
+        on_progress: &mut dyn FnMut(Progress),
+    ) -> Result<usize> {
         // Oldest first, so a copied session is measured after the one it was copied from.
         changed.sort_by(|a, b| (a.2.mtime, &a.1.path).cmp(&(b.2.mtime, &b.1.path)));
-        let total = changed.len();
-        let mut done = 0;
+        let total = before + changed.len();
+        let mut done = before;
         on_progress(Progress { done, total });
         for batch in changed.chunks(BATCH) {
             let read: Vec<ReadFile> = batch
                 .par_iter()
-                .map(|(adapter, file, _)| file.open(&temp).read(*adapter, None))
+                .map(|(adapter, file, _)| file.open(temp).read(*adapter, None))
                 .collect();
             self.db.transaction(|w| {
                 for ((adapter, file, stamp), read) in batch.iter().zip(read) {
@@ -153,7 +179,7 @@ impl Aioptim {
             done += batch.len();
             on_progress(Progress { done, total });
         }
-        Ok(ScanSummary { files, read: total })
+        Ok(changed.len())
     }
 
     /// What to change, by project, most valuable first.
@@ -277,22 +303,26 @@ impl Aioptim {
 
     /// Every harness, and what is known of it.
     pub fn sources(&self) -> Result<Vec<SourceReport>> {
+        let projects = self.db.projects()?;
         HarnessId::all()
             .iter()
             .map(|h| {
                 let adapter = adapters::adapter(h.id);
+                let stores = adapter.map(|a| {
+                    let own = a.in_projects(&self.env, &projects).into_iter();
+                    let mut stores = a.stores(&self.env);
+                    stores.extend(own.map(|f| f.path));
+                    let mut seen = HashSet::new();
+                    stores.retain(|p| p.exists() && seen.insert(p.clone()));
+                    stores
+                });
                 let (sessions, problems) = self.db.counts(h.id)?;
                 Ok(SourceReport {
                     harness: h.id,
                     name: h.name,
                     tier: h.tier,
                     supported: adapter.is_some(),
-                    stores: adapter
-                        .map(|a| a.stores(&self.env))
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|p| p.exists())
-                        .collect(),
+                    stores: stores.unwrap_or_default(),
                     sessions,
                     problems,
                 })

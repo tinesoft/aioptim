@@ -288,3 +288,35 @@ history (all sessions)"*.
    files): the default is the git root, else the cwd.
 5. **Where the sources are silent:** branch, per-message timestamps, session end time and the
    launch cwd. Aider records none of these in this file.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 23, from the same source commit (`5dc9490`). **Not checked on a real session of
+this machine.** The upstream sample, `tests/fixtures/chat-history.md`, was read whole: every `> Tokens:` line in it
+is counted. It isn't committed here.
+
+- **Tokens.** This note missed them. After each message Aider writes `> Tokens: 11k sent, 5.0k cache hit, 2.1k
+  received. Cost: …` (`base_coder.py`, `calculate_and_show_tokens_and_cost` and `show_usage_report`), and
+  `tool_output` puts it in the file. So Aider is in the tokens tier. The numbers are rounded to 2 digits or to
+  thousands (`utils.py`, `format_tokens`); older versions wrote them whole, as `1,278`, and `cached` for `cache hit`.
+  A message that took several calls has one line. When the provider gives no count, Aider estimates it, and the
+  line doesn't say so.
+- **Cached tokens.** `sent` adds what was written to the cache. Whether it has what was read from the cache depends on
+  the provider and the version of `litellm`. aioptim takes the cached ones out of `sent` unless there are more of
+  them than were sent. This is a guess: when it is wrong, the fresh input is too low.
+- **Prompts.** Aider ends its own lines with two spaces, and a title the model wrote (`#### …`) has none. This tells
+  them apart. `/ask`, `/code`, `/architect` and `/context` carry a prompt; `/clear` and `/reset` empty the context.
+- **Edits.** `> Applied edit to <path>`, with the texts from the `SEARCH`/`REPLACE` blocks of that file in the reply
+  before it. The other edit formats give the file only.
+- **Commands.** `> Running <command>` is one the model asked for. Its result and its time aren't recorded. `/run` and
+  `!` are the user's own, and are left out.
+- **Times.** Only the start of a session, in local time. The end of the last one is when the file was written.
+- **Reads and add-ons.** Not recorded.
+
+**Finding the files.** A search of the home folder would be slow, so there is none. aioptim looks in the current
+folder, in every project another session was in, and in the folders above them, because Aider writes at the root of
+the repo. It also reads `AIDER_CHAT_HISTORY_FILE` and `chat-history-file:` in `~/.aider.conf.yml`. A project where only
+Aider was used is found once aioptim runs in it, and is known from then on. Not found: a file moved with the
+command line, `.env` or a project's own config.
+
+To check on a real session: the cached tokens of a current version with Claude, and what a long session shows.

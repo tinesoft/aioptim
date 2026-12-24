@@ -165,6 +165,15 @@ impl Db {
         Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
     }
 
+    /// The projects any session was in.
+    pub fn projects(&self) -> Result<Vec<PathBuf>> {
+        let mut s = self.conn.prepare(
+            "SELECT DISTINCT project FROM sessions WHERE project != '' ORDER BY project",
+        )?;
+        let rows = s.query_map([], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The stamps of the store files already read by this version.
     pub fn stamps(&self) -> Result<HashMap<PathBuf, Stamp>> {
         let mut s = self
