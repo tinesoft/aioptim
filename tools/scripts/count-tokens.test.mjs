@@ -426,3 +426,43 @@ test('continue: the sum counts for what no message has', () => {
         ],
     );
 });
+
+test('vibe: both versions keep one sum, with the cached tokens in the input', () => {
+    const session_id = 's';
+    const config = { active_model: 'devstral' };
+    for (const sum of [
+        {
+            token_usage: {
+                input_tokens: 10,
+                cached_input_tokens: 4,
+                output_tokens: 2,
+            },
+        },
+        {
+            stats: {
+                session_prompt_tokens: 10,
+                session_cached_tokens: 4,
+                session_completion_tokens: 2,
+            },
+        },
+    ]) {
+        const { responses } = HARNESSES.vibe.read(
+            '',
+            '',
+            JSON.stringify({ session_id, config, ...sum }),
+        );
+        assert.deepEqual(
+            [...responses.values()],
+            [
+                {
+                    model: 'devstral',
+                    calls: 0,
+                    input: 6,
+                    output: 2,
+                    cache_read: 4,
+                    cache_write: 0,
+                },
+            ],
+        );
+    }
+});

@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -629,7 +629,10 @@ export const HARNESSES = {
                 ? parent.split(path.sep)[0]
                 : path.basename(file, '.jsonl');
         },
-        beside: ['.telemetry.json', '.meta.json'],
+        beside: (file) =>
+            ['.telemetry.json', '.meta.json'].map((suffix) =>
+                file.replace(/\.jsonl$/, suffix),
+            ),
         read(text, file, telemetry = '', metadata = '') {
             const meta = JSON.parse(metadata || '{}');
             const responses = new Map();
@@ -691,7 +694,7 @@ export const HARNESSES = {
                 .map((f) => path.join(root, f));
         },
         session: (file) => path.basename(file, '.jsonl'),
-        beside: ['.settings.json'],
+        beside: (file) => [file.replace(/\.jsonl$/, '.settings.json')],
         read(text, file, beside = '') {
             const settings = JSON.parse(beside || '{}');
             const u = settings.tokenUsage ?? {};
@@ -771,6 +774,53 @@ export const HARNESSES = {
                     model: models.size === 1 ? [...models][0] : '',
                     calls: 0,
                     ...rest,
+                });
+            return { responses, own: null };
+        },
+    },
+    vibe: {
+        // Only the default folder. The adapter takes the sum from the session's state; this takes the
+        // copy in `meta.json`, which Vibe writes since 3.2.9, or the one of version 2.
+        files() {
+            const root = path.join(
+                process.env.VIBE_HOME ?? path.join(homedir(), '.vibe'),
+                'logs',
+                'session',
+            );
+            const inEach = (dir, name) =>
+                existsSync(dir)
+                    ? readdirSync(dir)
+                          .map((d) => path.join(dir, d, name))
+                          .filter((f) => existsSync(f))
+                    : [];
+            return [
+                ...inEach(path.join(root, 'unified'), 'CURRENT'),
+                ...inEach(root, 'messages.jsonl'),
+            ];
+        },
+        session: (file) => path.basename(path.dirname(file)),
+        beside: (file) => [path.join(path.dirname(file), 'meta.json')],
+        read(text, file, metadata = '') {
+            const meta = JSON.parse(metadata || '{}');
+            const { token_usage: now, stats: old } = meta;
+            const input = now?.input_tokens ?? old?.session_prompt_tokens ?? 0;
+            const cache_read =
+                now?.cached_input_tokens ?? old?.session_cached_tokens ?? 0;
+            const output =
+                now?.output_tokens ?? old?.session_completion_tokens ?? 0;
+            const responses = new Map();
+            if (input || output)
+                responses.set(meta.session_id, {
+                    // The one the session began with.
+                    model:
+                        meta.config?.model_name ??
+                        meta.config?.active_model ??
+                        '',
+                    calls: 0,
+                    input: input - cache_read,
+                    output,
+                    cache_read,
+                    cache_write: 0,
                 });
             return { responses, own: null };
         },
@@ -869,9 +919,9 @@ function count(harness, db, file) {
         !bytes.toString('latin1', 0, 15).startsWith('SQLite format')
     ) {
         const text = file.endsWith('.zst') ? zstdDecompressSync(bytes) : bytes;
-        const beside = (harness.beside ?? [])
-            .map((suffix) => file.replace(/\.jsonl$/, suffix))
-            .map((f) => (existsSync(f) ? readFileSync(f) : Buffer.alloc(0)));
+        const beside = (harness.beside?.(file) ?? []).map((f) =>
+            existsSync(f) ? readFileSync(f) : Buffer.alloc(0),
+        );
         const size = [bytes, ...beside].reduce((n, b) => n + b.length, 0);
         return [
             {
