@@ -221,8 +221,7 @@ fn fix(c: &mut Canvas, f: &Finding, b: Rect) {
         FixKind::Habit => "There is no file to change.",
     };
     y = paragraph(c, (x, y, w), last, why, p.dim);
-    let global = fix.target.as_ref().is_some_and(|t| t.starts_with('~'));
-    if (f.global || global) && fix.kind != FixKind::Habit {
+    if fix.global && fix.kind != FixKind::Habit {
         let text = "This file is global: it affects every project.";
         y = paragraph(c, (x, y + 1, w), last, text, p.warn);
     }

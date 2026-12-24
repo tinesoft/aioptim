@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::adapters::{self, Opened, StoreFile};
-use crate::apply::Backups;
+use crate::apply::{self, Backups};
 use crate::config::Config;
 use crate::db::{finding_hash, Db, SessionRow};
 use crate::facts::Fact;
@@ -581,7 +581,8 @@ impl<'a> Scope<'a> {
             .as_ref()
             .filter(|a| a.failed() && a.is_line())
             .and_then(|a| stronger(rule, &said, &a.files));
-        let fix = next.unwrap_or(said.fix);
+        let mut fix = next.unwrap_or(said.fix);
+        fix.global = self.global || apply::is_global(self.path, &fix);
         // Whatever a rule put in them.
         let [title, why] = [said.title, said.why].map(|text| redact(&text).into_owned());
         Finding {

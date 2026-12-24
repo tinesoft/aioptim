@@ -42,6 +42,8 @@ pub struct Fix {
     /// The task to hand to a coding agent, when the setup isn't one aioptim can change.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brief: Option<String>,
+    /// It changes something every project shares, so the user has to know.
+    pub global: bool,
     /// The part of `always_loaded` that comes from loading a file that was there already.
     #[serde(skip)]
     pub(crate) linked: i64,
@@ -157,6 +159,7 @@ impl Fix {
             always_loaded: 0,
             edits: vec![],
             brief: None,
+            global: false,
             linked: 0,
         }
     }

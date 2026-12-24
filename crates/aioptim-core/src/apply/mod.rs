@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::findings::Finding;
-use crate::fix::{Change, FixKind};
+use crate::fix::{Change, Fix, FixKind};
 use crate::rules::RuleId;
 use crate::{Env, Error, Result};
 
@@ -83,6 +83,9 @@ pub(crate) struct Record {
     pub about: About,
     pub applied: DateTime<Utc>,
     pub always_loaded: i64,
+    /// It changed something every project shares. `about.global` is about the finding.
+    #[serde(default)]
+    shared: bool,
     pub files: Vec<Saved>,
     /// Folders that were made for the files.
     folders: Vec<PathBuf>,
@@ -119,10 +122,8 @@ pub(crate) fn preview(env: &Env, f: &Finding) -> Result<Preview> {
     }
     let root = Path::new(&f.project);
     let mut edits: BTreeMap<PathBuf, (String, Vec<&Change>)> = BTreeMap::new();
-    let mut global = f.global;
     for edit in &f.fix.edits {
         let path = root.join(&edit.file); // an absolute one replaces the root
-        global |= f.project.is_empty() || !path.starts_with(root) && !of_project(&edit.change);
         let name = env.tilde(Path::new(&edit.file)).replace('\\', "/");
         // Two names can lead to one file, such as a CLAUDE.md linked to AGENTS.md.
         let path = files::follow(&path).map_err(|e| Error::Fix(format!("{name}: {e}")))?;
@@ -133,7 +134,7 @@ pub(crate) fn preview(env: &Env, f: &Finding) -> Result<Preview> {
         title: f.title.clone(),
         files: vec![],
         always_loaded: f.fix.always_loaded,
-        global,
+        global: f.global || is_global(&f.project, &f.fix),
         about: about(f),
         plan: vec![],
     };
@@ -158,6 +159,27 @@ pub(crate) fn preview(env: &Env, f: &Finding) -> Result<Preview> {
         return Err(Error::Fix("the files already say this".to_owned()));
     }
     Ok(out)
+}
+
+/// Whether a fix changes a file that isn't the project's own: it, or a folder it is in, can be a
+/// link to the user's own setup. Without edits, the file it names counts.
+pub(crate) fn is_global(project: &str, fix: &Fix) -> bool {
+    if project.is_empty() {
+        return true;
+    }
+    let real = |path: &Path| {
+        // A new file is in the first folder above it that is there.
+        let there = path.ancestors().find_map(|p| fs::canonicalize(p).ok());
+        there.unwrap_or_else(|| path.to_owned())
+    };
+    let root = real(Path::new(project));
+    let outside = |file: &str| !real(&Path::new(project).join(file)).starts_with(&root);
+    if fix.edits.is_empty() {
+        let target = fix.target.as_deref().filter(|t| !t.starts_with('~'));
+        return target.is_some_and(outside);
+    }
+    let mut edits = fix.edits.iter();
+    edits.any(|e| !of_project(&e.change) && outside(&e.file))
 }
 
 /// Whether a change to a file outside the project is about that project only: Claude Code keeps
@@ -233,6 +255,7 @@ impl Backups {
             about: preview.about.clone(),
             applied: now,
             always_loaded: preview.always_loaded,
+            shared: preview.global,
             files: vec![],
             folders: vec![],
         };
@@ -269,6 +292,7 @@ impl Backups {
             about: about(f),
             applied: now,
             always_loaded: 0,
+            shared: f.global,
             files: vec![],
             folders: vec![],
         };
@@ -324,7 +348,7 @@ impl Backups {
             fix: record.id,
             title: record.about.title,
             files: vec![],
-            global: record.about.global,
+            global: record.shared || record.about.global,
             plan: vec![],
         };
         for (n, file) in record.files.into_iter().enumerate() {

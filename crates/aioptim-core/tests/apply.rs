@@ -276,6 +276,46 @@ fn when_one_file_of_a_fix_fails_the_others_are_put_back() {
     assert!(core.applied().unwrap().is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_linked_to_the_users_own_setup_is_global_also_in_an_undo() {
+    use std::os::unix::fs::symlink;
+    let dead = "Main: `src/main.rs`\n";
+    // The file is a link, or the folder it is in.
+    for (link, to) in [("CLAUDE.md", ".claude/CLAUDE.md"), (".claude", ".claude")] {
+        let m = re_reading();
+        m.write_user("CLAUDE.md", dead);
+        m.write("crates/app/main.rs", "");
+        symlink(m.home.path().join(to), m.project().join(link)).unwrap();
+        let core = m.open();
+        let finding = found(&core, RuleId::StaleLine);
+        assert!(finding.fix.global && !finding.global, "{link}");
+        let preview = core.preview(&finding).unwrap();
+        assert!(preview.global, "{link}");
+        let fix = core.apply(&preview, now()).unwrap().id;
+        assert!(core.preview_undo(&fix).unwrap().global, "{link}");
+    }
+}
+
+#[test]
+fn a_project_setting_in_the_users_own_file_is_not_global() {
+    let m = Machine::new();
+    let key = m.project().display().to_string();
+    let config = serde_json::json!({"projects": {key: {"mcpServers": {"db": {"command": "db"}}}}});
+    common::write(&m.home.path().join(".claude.json"), &config.to_string());
+    m.times(10, |t| {
+        t.read("a.rs", 10).calls(1);
+    });
+    let core = m.open();
+    let finding = found(&core, RuleId::UnusedMcp);
+    assert_eq!(finding.fix.target.as_deref(), Some("~/.claude.json"));
+    assert!(!finding.fix.global);
+    let preview = core.preview(&finding).unwrap();
+    assert!(!preview.global);
+    let fix = core.apply(&preview, now()).unwrap().id;
+    assert!(!core.preview_undo(&fix).unwrap().global);
+}
+
 /// Ten sessions that loaded a server nobody called, set up in `file`.
 fn unused_server(harness_file: &str, text: &str) -> Machine {
     let m = Machine::new();
