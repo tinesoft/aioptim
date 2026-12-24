@@ -88,7 +88,7 @@ locally and checked in CI (`tools/scripts/check-linear.mjs`).
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/), enforced by
 [commitlint](https://commitlint.js.org/) in a husky `commit-msg` hook. The `pre-commit` hook
-formats staged files (rustfmt, prettier), runs the tests of the projects the staged files affect
+looks for private data, formats staged files (rustfmt, prettier), runs the tests of the projects the staged files affect
 (and of those that depend on them; CI runs them all) and refuses to
 conclude a conflicted merge. The `pre-merge-commit` hook refuses merge commits. The `post-merge`,
 `post-checkout` and `post-rewrite` hooks run `pnpm install --prefer-offline` when a merge, branch
@@ -190,6 +190,11 @@ A change that departs from the spec (`.scratch/<feature>/spec.md`) updates the s
 commit. A trade-off a later contributor might undo, such as a cap that keeps a performance
 budget, also gets an ADR in `docs/adr/`.
 
+The repo is public, and its history keeps what a later commit removes. Report what was measured on
+real sessions as ratios ("within 2%", "10 of 11"), and leave out costs, token totals and project
+names. `tools/scripts/check-private.mjs`, in the pre-commit hook and CI, catches home folders,
+secrets and transcripts; numbers are for the reviewer to catch.
+
 Names, comments, docs and user-facing text use the terms in `GLOSSARY.md`, in its meaning. Check
 each new name and sentence against the _Avoid_ line of the term it means: "agent" is only the
 Role, never the AI coding tool or the MCP host; a type is named after a domain term only when it
@@ -220,6 +225,8 @@ models that term (a test rig is not a `Harness`).
    (sessions as ordered calls and tool calls). Register it in `REGISTRY`.
 3. Leave a field empty when the harness doesn't record it. Never guess.
 4. Test it on a fake home, next to the Claude Code tests.
+5. Add the harness to `tools/scripts/count-tokens.mjs` and run it on real sessions, as its header
+   shows. It counts the store's tokens without the adapter and must give the same numbers.
 
 An adapter only reads: it never writes to, locks or migrates a harness's store. SQLite stores
 are read from a snapshot copy.
