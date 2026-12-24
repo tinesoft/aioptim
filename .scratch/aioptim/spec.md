@@ -82,7 +82,7 @@ There are 28 offline rules in four groups, plus four judgements only the LLM ret
 | Rule | Fires when | Usual fix |
 | --- | --- | --- |
 | Re-read | The same file range is read 3+ times in a session, unchanged | Pointer |
-| Big output | One tool result is over 10k tokens, and the command does more than show files or diffs (always “possible” for MCP tools) | Quieter command |
+| Big output | One tool result is over 10k tokens, and the command does more than show files or diffs (“possible” for MCP tools, and when several commands share the line) | Quieter command |
 | Whole read | A file over 1,500 lines is read whole | Rule: search first |
 | Unused MCP | A configured server is never called in 10+ sessions | Remove from config |
 | Unused skill | A skill, agent or command is never used in 10+ sessions | Make it manual only |

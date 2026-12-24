@@ -30,13 +30,15 @@ Run on 2026-12-24 on 204 transcripts (58 sessions and 146 subagents, 16 days, Cl
 
 | Finding | Why it was wrong | Change |
 | --- | --- | --- |
-| `slow-command` on `cat`, `python3`, `sed` | The line was named after its first program. A test, lint or commit later in the line took the time | Named after the first part that does real work |
-| `slow-command` on `until grep` | The agent was waiting for its own background job: the largest group of slow commands | Loops around `sleep`, a `sleep` of 10 seconds or more, and watching a CI run don't count |
+| `slow-command` on `cat`, `python3`, `sed` | The line was named after its first program. A test, lint or commit later in the line took the time | Named after the first part that does real work (ADR 0004) |
+| `slow-command` on `until grep` | The agent was waiting for its own background job: the largest group of slow commands | Loops that poll with `sleep`, and watching a CI run, don't count. The time of any other `sleep` is subtracted |
 | `slow-command` on `cargo fmt` (seen while tuning) | The formatter is quick; what follows it is not | Formatters are skipped |
-| `cache-break`, "Keep the session's setup unchanged" | 10 of 11 came after a usage limit. The other cache was 294 s old when measured from the end of the last answer | Breaks after a usage limit don't count, and the age is measured from when the last request was sent |
+| `cache-break`, "Keep the session's setup unchanged" | 10 of 11 came after a usage limit. The other cache was 294 s old when measured from the end of the last answer | Breaks after a usage limit don't count, and the age is measured from when the last call was sent |
 | `big-output` on `cat`, `sed`, `grep`, `git diff`, `for f` | The size was right, but the model asked to read those files | Commands that only show files or diffs don't count |
 | `big-output` on `WebFetch` | Its output can't go to a file | The fix is to fetch a smaller page |
 | `big-output` on an MCP file read | Often a page of instructions that is needed whole | Marked "possible" |
+
+The adapter also read some things wrongly, with no finding to show for it: a command the harness blocked counted as failed, files changed by a shell command didn't count as edits, and the text of a heredoc was taken for commands.
 
 ### Limits
 

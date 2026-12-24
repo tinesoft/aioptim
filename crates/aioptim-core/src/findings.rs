@@ -519,9 +519,12 @@ fn describe(hit: &Hit) -> (String, String, Option<&'static str>) {
             format!("Shorten the output of `{subject}`"),
             "One result is over 10k tokens, and it is sent again with every later request."
                 .to_owned(),
-            subject
-                .starts_with("mcp__")
-                .then_some("The task may need the whole result, such as a page of instructions."),
+            if subject.starts_with("mcp__") {
+                Some("The task may need the whole result, such as a page of instructions.")
+            } else {
+                hit.shared
+                    .then_some("Another command on the same line may have printed most of it.")
+            },
         ),
         RuleId::RetryLoop => (
             format!("Fix what makes `{subject}` fail"),

@@ -102,6 +102,8 @@ pub(crate) struct Hit {
     pub ms: u64,
     /// What happened, in a few words: `read 7×`.
     pub label: String,
+    /// Other commands on the same line may be the cause.
+    pub shared: bool,
     /// More to show, such as the error; may hold session text.
     pub detail: Option<String>,
 }

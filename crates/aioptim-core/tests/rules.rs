@@ -57,13 +57,15 @@ fn reading_again_after_an_edit_or_a_compaction_is_fine() {
 
 #[test]
 fn reading_again_after_a_shell_command_changed_the_file_is_fine() {
-    let m = Machine::new();
-    m.twice(|t| {
-        t.read("a.rs", 5000).read("a.rs", 5000);
-        t.bash_edit("sed -i s/a/b/ a.rs", "a.rs");
-        t.read("a.rs", 5000).calls(1);
-    });
-    assert!(m.findings(RuleId::ReRead).is_empty());
+    for how in ["changedFiles", "createdFiles", "deletedFiles"] {
+        let m = Machine::new();
+        m.twice(|t| {
+            t.read("a.rs", 5000).read("a.rs", 5000);
+            t.bash_change("./generate.sh", how, "a.rs");
+            t.read("a.rs", 5000).calls(1);
+        });
+        assert!(m.findings(RuleId::ReRead).is_empty(), "{how}");
+    }
 }
 
 #[test]
@@ -141,6 +143,19 @@ fn a_noisy_command_after_a_file_is_named() {
     });
     let f = m.finding(RuleId::BigOutput);
     assert_eq!(f.title, "Shorten the output of `make e2e`");
+    // The file may have been the big part.
+    assert!(f.possible.is_some());
+}
+
+#[test]
+fn a_script_typed_inline_can_be_noisy() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.bash("python3 - <<'EOF'\nprint(1)\nEOF", 1, &output(12_000))
+            .calls(1);
+    });
+    let f = m.finding(RuleId::BigOutput);
+    assert_eq!(f.title, "Shorten the output of `python3`");
     assert!(f.possible.is_none());
 }
 
@@ -327,6 +342,18 @@ fn a_slow_command_is_named_after_the_part_that_works() {
         "git add -A && sed -i s/a/b/ x && pnpm vitest run",
         "for i in 1 2 3; do pnpm vitest run; done",
         "D=$(cat path.txt); pnpm vitest run",
+        "PATH=\"$(pwd)/bin:$PATH\" pnpm vitest run",
+        "X=$(pwd)/bin pnpm vitest run",
+        "OUT=$(pnpm vitest run 2>&1 | tail -5); echo $OUT",
+        "OUT=\"$(pnpm vitest run)\"",
+        "(cd app && pnpm vitest run) 2>&1 | tail -3",
+        "date; [[ -f x ]] && unset CI; pnpm vitest run",
+        "bash -lc 'cd app && pnpm vitest run'",
+        "timeout -s KILL 600 pnpm vitest run",
+        "sudo -u me pnpm vitest run",
+        "sleep 10 && pnpm vitest run",
+        "for i in 1 2 3; do pnpm vitest run; sleep 1; done",
+        "cat > m.txt <<'EOF'\ndon't (stop\nEOF\npnpm vitest run",
     ] {
         let m = Machine::new();
         m.twice(|t| {
@@ -345,6 +372,8 @@ fn waiting_for_another_job_is_not_a_slow_command() {
         "until grep -q done log; do sleep 5; done; cat log",
         "while pgrep -f 'cargo test'; do sleep 5; done; make report",
         "sleep 90; make report",
+        "sleep 1.5m; make report",
+        "for i in 1 2 3; do curl -s localhost && break; sleep 30; done",
         "gh run watch 123 --exit-status; gh run view 123",
         "cat a.txt; sed -n 1,5p b.txt",
     ] {
@@ -360,16 +389,24 @@ fn waiting_for_another_job_is_not_a_slow_command() {
 
 #[test]
 fn a_slow_commit_is_the_work_of_its_hooks() {
-    let m = Machine::new();
-    m.twice(|t| {
-        for _ in 0..3 {
-            t.bash("git add -A && git commit -qm x && git log -1", 100, "ok");
-        }
-    });
-    let f = m.finding(RuleId::SlowCommand);
-    assert_eq!(f.title, "Speed up the hooks of `git commit`");
-    assert_eq!(f.fix.kind, FixKind::Check);
-    assert!(f.fix.diff.is_empty());
+    let message = "git commit -m \"$(cat <<'EOF'\nfix: don't (stop\nEOF\n)\" && git log -1";
+    for (line, command) in [
+        ("git add -A && git commit -qm x && git log -1", "git commit"),
+        (message, "git commit"),
+        ("git -C app/web commit -qm x", "git commit"),
+        ("git push -u origin x", "git push"),
+    ] {
+        let m = Machine::new();
+        m.twice(|t| {
+            for _ in 0..3 {
+                t.bash(line, 100, "ok");
+            }
+        });
+        let f = m.finding(RuleId::SlowCommand);
+        assert_eq!(f.title, format!("Speed up the hooks of `{command}`"));
+        assert_eq!(f.fix.kind, FixKind::Check);
+        assert!(f.fix.diff.is_empty());
+    }
 }
 
 #[test]
@@ -457,7 +494,7 @@ fn a_cache_lost_after_a_usage_limit_is_fine() {
 }
 
 #[test]
-fn a_cache_expires_from_when_the_last_request_was_sent() {
+fn a_cache_expires_from_when_the_last_call_was_sent() {
     let m = Machine::new();
     m.twice(|t| {
         t.call_with((0, 10, 0, 1000), text());
