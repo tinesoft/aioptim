@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     harness TEXT NOT NULL, session TEXT NOT NULL, root TEXT NOT NULL, project TEXT NOT NULL,
     started INTEGER NOT NULL, updated INTEGER NOT NULL, active_ms INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_file ON sessions(file);
+CREATE INDEX IF NOT EXISTS sessions_session ON sessions(session);
 CREATE INDEX IF NOT EXISTS sessions_updated ON sessions(updated);
 CREATE TABLE IF NOT EXISTS usage (
     session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, model TEXT NOT NULL,
@@ -259,11 +260,12 @@ impl Db {
     /// For each subagent session, the files it read whole that its parent read whole too: how
     /// many, and their tokens.
     pub fn repeated_reads(&self) -> Result<HashMap<i64, (u64, u64)>> {
+        // `CROSS JOIN` keeps this order: starting from the reads would compare each with all.
         let mut s = self.conn.prepare(
             "SELECT s.id, count(*), sum(r.tokens) FROM sessions s
-             JOIN sessions p ON p.session = s.root AND p.harness = s.harness
-             JOIN reads r ON r.session = s.id
-             JOIN reads q ON q.session = p.id AND q.file = r.file
+             CROSS JOIN sessions p ON p.session = s.root AND p.harness = s.harness
+             CROSS JOIN reads r ON r.session = s.id
+             CROSS JOIN reads q ON q.session = p.id AND q.file = r.file
              WHERE s.session != s.root GROUP BY s.id",
         )?;
         let rows = s.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;

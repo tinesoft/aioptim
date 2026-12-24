@@ -329,7 +329,7 @@ impl Guardrails {
                                 && !index.any_script(root, name)
                         }
                         Call::File(path) => {
-                            !root.join(path).exists() && !(moves && index.has_end(root, path))
+                            !(root.join(path).exists() || moves && index.has_end(root, path))
                         }
                     };
                     if !missing {

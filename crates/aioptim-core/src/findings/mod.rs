@@ -151,6 +151,8 @@ struct Totals {
 
 /// A project, or all of them for the user's own setup, with what the rules need to know.
 struct Scope<'a> {
+    /// See `Db::repeated_reads`.
+    repeated: &'a HashMap<i64, (u64, u64)>,
     env: &'a Env,
     db: &'a Db,
     config: &'a Config,
@@ -212,7 +214,9 @@ pub(crate) fn report(
         parsed: HashMap::new(),
         read: HashMap::new(),
     };
+    let repeated = db.repeated_reads()?;
     let scope = |path, rows, global| Scope {
+        repeated: &repeated,
         env,
         db,
         config,

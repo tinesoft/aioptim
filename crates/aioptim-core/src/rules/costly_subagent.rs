@@ -14,6 +14,8 @@ pub(super) fn detect(session: &Session, t: &Timeline) -> Option<Hit> {
     // One that edits, builds or tests returns little because its work is elsewhere.
     let works = t.tools().any(|(i, tool)| match tool.kind {
         ToolKind::Edit => true,
+        // Its task is to make a long page short.
+        ToolKind::Other => tool.name.to_lowercase().contains("web"),
         ToolKind::Shell => !tool.changed.is_empty() || t.line(i).is_none_or(|l| l.look.is_none()),
         _ => false,
     });

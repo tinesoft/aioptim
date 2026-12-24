@@ -771,10 +771,10 @@ impl<'a> Scope<'a> {
     pub(super) fn repeated_reads(&self) -> Result<Option<SetupFinding>> {
         /// Files both must have read whole.
         const MIN_FILES: u64 = 3;
-        let repeated = self.db.repeated_reads()?;
         let mut seen = vec![];
         for row in self.rows {
-            let Some((_, tokens)) = repeated.get(&row.id).filter(|(n, _)| *n >= MIN_FILES) else {
+            let Some((_, tokens)) = self.repeated.get(&row.id).filter(|(n, _)| *n >= MIN_FILES)
+            else {
                 continue;
             };
             let waste = Waste {
@@ -790,7 +790,7 @@ impl<'a> Scope<'a> {
             .iter()
             .take(EVIDENCE)
             .map(|s| {
-                let n = repeated[&s.row.id].0;
+                let n = self.repeated[&s.row.id].0;
                 evidence(s.row, None, format!("{n} files read twice"))
             })
             .collect();

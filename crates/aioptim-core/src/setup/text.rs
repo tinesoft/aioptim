@@ -203,7 +203,7 @@ pub(crate) fn bare_prohibitions(text: &str) -> Vec<Numbered> {
         let left: Vec<&str> = rest
             .iter()
             .enumerate()
-            .filter(|(i, w)| !w.contains('\u{1}') && !(*i > 0 && rest[i - 1].contains('\u{1}')))
+            .filter(|(i, w)| !(w.contains('\u{1}') || *i > 0 && rest[i - 1].contains('\u{1}')))
             .map(|(_, w)| *w)
             .collect();
         let sentences = plain.split(". ").filter(|s| !s.trim().is_empty());

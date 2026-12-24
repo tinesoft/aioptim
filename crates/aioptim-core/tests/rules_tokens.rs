@@ -342,6 +342,27 @@ fn a_subagent_at_20_times_or_one_that_works_is_fine() {
 }
 
 #[test]
+fn a_subagent_that_makes_a_web_page_short_is_fine() {
+    let m = Machine::new();
+    for n in 0..2 {
+        let mut parent = m.session(&format!("p{n}"));
+        parent.calls(1).save(m.home.path());
+        let mut agent = m.session(&format!("agent-{n}"));
+        agent.call_with((0, 0, 0, 20_000), text());
+        agent.tool(
+            "WebFetch",
+            json!({"url": "https://x.dev"}),
+            1,
+            "page",
+            false,
+        );
+        agent.call_with((0, 0, 20_000, 90_000), text());
+        agent.save_as_subagent(m.home.path(), &parent);
+    }
+    assert!(m.findings(RuleId::CostlySubagent).is_empty());
+}
+
+#[test]
 fn a_subagent_that_reads_what_its_parent_read_is_a_finding() {
     let reading = |files: &[&str]| {
         let m = Machine::new();
