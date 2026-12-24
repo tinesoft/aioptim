@@ -212,8 +212,7 @@ Each applied fix is measured by its own rule: how often the problem happens per 
 | Lower | The rate fell by 20% or more |
 | No change | The rate moved by less than 20% |
 | Higher | The rate rose by 20% or more |
-
-A fix that a retro proposed is not measured, because no rule counts its problem.
+| Not measured | No session from the 30 days before shows the problem, or a retro proposed the fix, so no rule counts it |
 
 A problem of the setup counts as once per session until its rule no longer finds it.
 

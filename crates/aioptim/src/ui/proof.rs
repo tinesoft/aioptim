@@ -128,7 +128,12 @@ fn trend(c: &mut Canvas, app: &App, a: &AppliedFix, b: Rect) {
         }
     }
     if a.result == FixResult::NotMeasured {
-        let text = "A model found this, and no rule counts it, so there is nothing to draw.";
+        let text = if a.rule.is_retro() {
+            "A model found this, and no rule counts it, so there is nothing to draw."
+        } else {
+            "No session from the 30 days before the fix shows this, so there is nothing to compare \
+             with."
+        };
         paragraph(c, (8, b.y + 5, 60), floor, text, p.dim);
     } else if a.trend_before.is_empty() && a.trend_after.is_empty() {
         let text = "This rule reads your setup, not what happened in each session, so there is \
@@ -155,7 +160,10 @@ fn trend(c: &mut Canvas, app: &App, a: &AppliedFix, b: Rect) {
         FixResult::TooEarly => {
             "There are not enough sessions since the fix to compare. The result shows after 10."
         }
-        FixResult::NotMeasured => "Run another retro to see whether it still finds this.",
+        FixResult::NotMeasured if a.rule.is_retro() => {
+            "Run another retro to see whether it still finds this."
+        }
+        FixResult::NotMeasured => "If it happens again, the finding comes back.",
         FixResult::Lower => {
             "Sessions after the fix do this less often. Other changes in the same weeks may have \
              helped too."

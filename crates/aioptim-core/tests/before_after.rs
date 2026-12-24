@@ -78,6 +78,27 @@ fn a_fifth_less_or_more_is_a_change() {
 }
 
 #[test]
+fn without_the_problem_before_the_fix_there_is_no_verdict() {
+    // The sessions that show it are 40 days older than the fix. After it, it never happens.
+    for quiet in [0, 3] {
+        let m = Machine::new();
+        m.write("CLAUDE.md", "# Shop\n");
+        sessions(&m, "old", 4, 50, 5);
+        let core = m.open();
+        let report = core.findings(&aioptim_core::Filter::default()).unwrap();
+        let finding = report.findings().find(|f| f.rule == RuleId::ReRead);
+        let preview = core.preview(finding.unwrap()).unwrap();
+        core.apply(&preview, now() - Duration::days(10)).unwrap();
+        sessions(&m, "quiet", quiet, 20, 0);
+        sessions(&m, "after", 10, 2, 0);
+        let r = result(&m);
+        assert_eq!(r.result, FixResult::NotMeasured, "{quiet} quiet sessions");
+        assert_eq!(r.after, None);
+        assert!(!r.failed());
+    }
+}
+
+#[test]
 fn only_the_30_days_before_count() {
     let m = fixed();
     // 41 days ago is 31 days before the fix.

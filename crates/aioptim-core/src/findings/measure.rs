@@ -60,7 +60,8 @@ pub struct AppliedFix {
 pub enum FixResult {
     /// Fewer than 10 sessions since the fix.
     TooEarly,
-    /// The retro found the problem, and no rule counts it.
+    /// The retro found the problem and no rule counts it, or no session from the 30 days before the
+    /// fix shows it, so there is nothing to compare with.
     NotMeasured,
     /// The rate fell by 20% or more.
     Lower,
@@ -144,13 +145,17 @@ pub(super) fn measure(
             trend_before = trend(&before);
             trend_after = trend(&after);
         }
+        // Nothing before and nothing after isn't "no change": it says nothing about the fix.
+        let unknown = before.is_empty() && !about.rule.reads_setup()
+            || rate_before == 0.0 && (early || rate_after == 0.0);
+        early |= unknown;
         out.push(AppliedFix {
             before: rate_before,
             after: (!early).then_some(rate_after),
             unit: unit(about.rule),
             sessions_before: before.len() as u32,
             sessions: after.len() as u32,
-            result: if about.rule.is_retro() {
+            result: if about.rule.is_retro() || unknown {
                 FixResult::NotMeasured
             } else if early {
                 FixResult::TooEarly

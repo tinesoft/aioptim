@@ -247,7 +247,11 @@ pub(crate) fn kind(kind: FixKind) -> &'static str {
 /// `4.0 re-reads a session before, 1.2 after (70% lower)`.
 pub(crate) fn outcome(a: &AppliedFix) -> String {
     if a.result == FixResult::NotMeasured {
-        return "not measured: only a retro can see this problem".to_owned();
+        return if a.rule.is_retro() {
+            "not measured: only a retro can see this problem".to_owned()
+        } else {
+            "not measured: no session from the 30 days before the fix shows the problem".to_owned()
+        };
     }
     let before = format!("{:.1} {} a session before", a.before, a.unit);
     let Some(after) = a.after else {
