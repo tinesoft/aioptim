@@ -529,13 +529,14 @@ impl<'a> Scope<'a> {
                 if self.global != across {
                     continue;
                 }
-                let weighted = if hit.rule == RuleId::OversizedModel {
-                    match self.oversized(model, row) {
-                        Some(saved) => saved,
+                let weighted = match hit.rule {
+                    RuleId::OversizedModel => match self.oversized(model, row) {
+                        Some(saved) => Some(saved),
                         None => continue,
-                    }
-                } else {
-                    weigh(&hit.waste, &weights)
+                    },
+                    // Nobody knows what the work before a correction cost.
+                    RuleId::RepeatedCorrection => None,
+                    _ => Some(weigh(&hit.waste, &weights)),
                 };
                 let seen = self.seen(row, weighted, hit.ms);
                 groups

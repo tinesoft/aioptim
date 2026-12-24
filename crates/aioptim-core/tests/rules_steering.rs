@@ -168,6 +168,7 @@ fn a_line_that_only_forbids_is_a_finding() {
     );
     m.twice(works);
     let f = m.finding(RuleId::BareProhibition);
+    assert_eq!(f.saving.tokens, None, "nobody counted it");
     assert_eq!(f.title, "Say what to do instead, in CLAUDE.md");
     assert!(f.fix.text.contains("line 3 (“Never mock the database.”)"));
     assert!(f.possible.is_some() && f.fix.edits.is_empty() && f.fix.brief.is_some());
@@ -251,6 +252,7 @@ fn repo(package: &str) -> Machine {
 fn checks_that_nothing_runs_are_a_missing_guardrail() {
     let m = repo(PACKAGE);
     let f = m.finding(RuleId::NoGuardrail);
+    assert_eq!(f.saving.tokens, None, "nobody counted it");
     assert_eq!(f.title, "Run `lint` on commit");
     assert_eq!(f.fix.kind, FixKind::Check);
     assert!(f.fix.text.contains("Leave `npm run test` to a CI job"));
@@ -294,6 +296,7 @@ fn a_hook_that_calls_a_missing_script_is_repaired() {
         "npm run lint\nsh scripts/names.sh\nnpm run typecheck\n",
     );
     let f = m.finding(RuleId::BrokenGuardrail);
+    assert_eq!(f.saving.tokens, None, "nobody counted it");
     assert_eq!(f.title, "Repair .husky/pre-commit");
     assert!(
         f.fix.text.contains("line 3 (`typecheck`)"),
@@ -378,6 +381,7 @@ fn the_same_correction_in_2_sessions_is_a_finding() {
         "Looks good. But you should not mock the postgres database.",
     );
     let f = m.finding(RuleId::RepeatedCorrection);
+    assert_eq!(f.saving.tokens, None, "nobody counted it");
     assert!(
         f.title.contains("mock the postgres database"),
         "{}",

@@ -129,11 +129,13 @@ impl<'a> Scope<'a> {
     }
 
     /// The sessions of these harnesses, each with what `tokens` in an always-loaded file cost it.
-    fn loading(&self, harnesses: &[HarnessId], tokens: u64) -> Vec<Seen<'a>> {
+    /// `None` when nobody can say.
+    fn loading(&self, harnesses: &[HarnessId], tokens: impl Into<Option<u64>>) -> Vec<Seen<'a>> {
+        let tokens = tokens.into();
         self.rows
             .iter()
             .filter(|r| harnesses.contains(&r.harness))
-            .map(|row| self.seen(row, self.loaded(row, tokens), 0))
+            .map(|row| self.seen(row, tokens.and_then(|t| self.loaded(row, t)), 0))
             .collect()
     }
 
@@ -552,7 +554,7 @@ impl<'a> Scope<'a> {
             possible: None,
             fix: fix.loads(change),
         };
-        let tokens = lines.iter().map(setup::StaleLine::tokens).sum();
+        let tokens: u64 = lines.iter().map(setup::StaleLine::tokens).sum();
         let seen = self.loading(&file.harnesses, tokens);
         let found = self.setup_finding(RuleId::StaleLine, name, said, seen, "loaded")?;
         Some(found.lines(name, lines.iter().map(|l| (l.number, &l.text))))
@@ -592,7 +594,7 @@ impl<'a> Scope<'a> {
             )
             .target(name.clone()),
         };
-        let seen = self.loading(&file.harnesses, 0);
+        let seen = self.loading(&file.harnesses, None);
         self.setup_finding(RuleId::BareProhibition, &file.name, said, seen, "loaded")
     }
 
@@ -752,7 +754,7 @@ impl<'a> Scope<'a> {
             possible: None,
             fix,
         };
-        let seen = self.loading(&super::harnesses(self.rows.iter().copied()), 0);
+        let seen = self.loading(&super::harnesses(self.rows.iter().copied()), None);
         self.setup_finding(RuleId::NoGuardrail, "scripts", said, seen, "no check")
     }
 
@@ -813,7 +815,7 @@ impl<'a> Scope<'a> {
                 possible: None,
                 fix,
             };
-            let seen = self.loading(&super::harnesses(self.rows.iter().copied()), 0);
+            let seen = self.loading(&super::harnesses(self.rows.iter().copied()), None);
             out.extend(self.setup_finding(
                 RuleId::BrokenGuardrail,
                 &file,
