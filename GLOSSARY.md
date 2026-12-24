@@ -36,6 +36,11 @@ _Avoid_: Chat, conversation, thread, task
 A session a harness starts from inside another one (its parent). It counts with its parent.
 _Avoid_: Sidechain, child task
 
+**Role**:
+Who acts in a session: the user, or the agent, which is the model at work with its tools. "Agent"
+means only that, never the harness.
+_Avoid_: Actor, speaker
+
 **Project**:
 The folder a session was run in. A worktree that Claude Code made belongs to its repo.
 _Avoid_: Workspace, repo, cwd

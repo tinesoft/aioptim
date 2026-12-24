@@ -108,9 +108,9 @@ fn yaml<'a>(text: &'a str, key: &str) -> Option<&'a str> {
 
 #[derive(Default)]
 struct Log {
-    main: Agent,
+    main: Draft,
     /// Every subagent writes in the log of its session, with its own id.
-    subagents: BTreeMap<String, Agent>,
+    subagents: BTreeMap<String, Draft>,
     /// The tool that started a subagent, and the kind of subagent.
     started: Vec<(String, String)>,
     /// The folder the session began in, and the one it is in now.
@@ -130,8 +130,9 @@ struct Log {
     shutdown: Shutdown,
 }
 
+/// A session as far as it is read: the user's, or a subagent's.
 #[derive(Default)]
-struct Agent {
+struct Draft {
     events: Events,
     /// The tool that started it.
     tool: Option<String>,
@@ -200,16 +201,16 @@ impl Log {
         let kind = str_at(event, "type").unwrap_or_default();
         self.session_event(kind, data, ts);
 
-        let agent = match str_at(event, "agentId") {
+        let draft = match str_at(event, "agentId") {
             None => &mut self.main,
             Some(id) => {
-                let agent = self.subagents.entry(id.to_owned()).or_default();
+                let draft = self.subagents.entry(id.to_owned()).or_default();
                 let parent = str_at(data, "parentToolCallId");
-                agent.tool = agent.tool.take().or(parent.map(str::to_owned));
-                agent
+                draft.tool = draft.tool.take().or(parent.map(str::to_owned));
+                draft
             }
         };
-        agent.events.seen(ts);
+        draft.events.seen(ts);
         match kind {
             "user.message" => {
                 let source = str_at(data, "source").filter(|s| !matches!(*s, "" | "user"));
@@ -219,19 +220,19 @@ impl Log {
                     // A command the user ran.
                     && str_at(data, "agentMode") != Some("shell");
                 match str_at(data, "content") {
-                    Some(text) if typed => agent.events.prompt(text, ts),
-                    _ => agent.events.list.push(Event::Prompt { ts, text: None }),
+                    Some(text) if typed => draft.events.prompt(text, ts),
+                    _ => draft.events.list.push(Event::Prompt { ts, text: None }),
                 }
             }
             "assistant.message" => {
                 if let Some(name) = str_at(data, "model") {
-                    agent.model = model(name);
+                    draft.model = model(name);
                 }
                 let id = str_at(data, "apiCallId").or(str_at(data, "messageId"));
-                if id.is_none() || agent.response.as_deref() != id {
-                    agent.response = id.map(str::to_owned);
-                    let known = Some(&agent.model).filter(|m| !m.is_empty());
-                    agent.events.call(Call {
+                if id.is_none() || draft.response.as_deref() != id {
+                    draft.response = id.map(str::to_owned);
+                    let known = Some(&draft.model).filter(|m| !m.is_empty());
+                    draft.events.call(Call {
                         id: id.map(|id| format!("cpc {id}")),
                         ts,
                         model: known.unwrap_or(&self.model).clone(),
@@ -243,28 +244,28 @@ impl Log {
                     let name = str_at(request, "name").unwrap_or("tool");
                     let mut tool = tool(name, request, self.cwd.as_deref());
                     tool.started = ts;
-                    agent.events.ask(str_at(request, "toolCallId"), tool);
+                    draft.events.ask(str_at(request, "toolCallId"), tool);
                 }
             }
             "tool.execution_start" => {
                 let Some(id) = str_at(data, "toolCallId") else {
                     return;
                 };
-                if agent.events.tool(id).is_none() {
+                if draft.events.tool(id).is_none() {
                     // A program can run tools too: the model doesn't see their results.
                     if self.by_user.contains(id) || str_at(data, "programToolCallId").is_some() {
                         return;
                     }
                     let name = str_at(data, "toolName").unwrap_or("tool");
                     let tool = tool(name, data, self.cwd.as_deref());
-                    agent.events.ask(Some(id), tool);
+                    draft.events.ask(Some(id), tool);
                 }
-                if let Some(tool) = agent.events.tool(id) {
+                if let Some(tool) = draft.events.tool(id) {
                     tool.started = ts;
                 }
             }
             "tool.execution_complete" => {
-                let tool = str_at(data, "toolCallId").and_then(|id| agent.events.tool(id));
+                let tool = str_at(data, "toolCallId").and_then(|id| draft.events.tool(id));
                 if let Some(tool) = tool {
                     complete(tool, data, ts);
                 }
@@ -280,7 +281,7 @@ impl Log {
                 let asked = str_at(data, "requestId").and_then(|id| self.asked.remove(id));
                 let (tool, from) = asked.unwrap_or_default();
                 let tool = tool.as_deref().or(str_at(data, "toolCallId"));
-                let Some(tool) = tool.and_then(|id| agent.events.tool(id)) else {
+                let Some(tool) = tool.and_then(|id| draft.events.tool(id)) else {
                     return;
                 };
                 let answer = data.pointer("/result/kind").and_then(Value::as_str);
@@ -296,15 +297,15 @@ impl Log {
                     tool.started = Some(to);
                 }
             }
-            "session.compaction_complete" if is(data, "success") => agent.events.compaction(ts),
-            "session.context_cleared" => agent.events.compaction(ts),
+            "session.compaction_complete" if is(data, "success") => draft.events.compaction(ts),
+            "session.context_cleared" => draft.events.compaction(ts),
             "session.truncation" if u64_at(data, "messagesRemovedDuringTruncation") > 0 => {
-                agent.events.compaction(ts)
+                draft.events.compaction(ts)
             }
             "session.error"
                 if matches!(str_at(data, "errorType"), Some("quota" | "rate_limit")) =>
             {
-                agent.events.list.push(Event::LimitReached { ts })
+                draft.events.list.push(Event::LimitReached { ts })
             }
             _ => {}
         }
@@ -381,11 +382,11 @@ impl Log {
     fn finish(mut self, id: &str, about: &str) -> Vec<Session> {
         let project = self.project.take();
         let project = project.or_else(|| yaml(about, "cwd").map(PathBuf::from));
-        for agent in [&mut self.main]
+        for draft in [&mut self.main]
             .into_iter()
             .chain(self.subagents.values_mut())
         {
-            for event in &mut agent.events.list {
+            for event in &mut draft.events.list {
                 let Event::Call(call) = event else { continue };
                 let own = call.id.as_deref().and_then(|id| id.strip_prefix("cpc "));
                 if let Some((name, usage)) = own.and_then(|id| self.usage.remove(id)) {
@@ -409,14 +410,14 @@ impl Log {
         }
 
         let mut out = vec![];
-        for (own, mut agent) in self.subagents {
+        for (own, mut draft) in self.subagents {
             // The log doesn't always say which tool started it.
-            let tool = agent.tool.take().unwrap_or_else(|| own.clone());
+            let tool = draft.tool.take().unwrap_or_else(|| own.clone());
             let at = self.started.iter().position(|(id, _)| *id == tool);
             let at = at.or((self.started.len() == 1).then_some(0));
             let (tool, kind) = at.map(|at| self.started.remove(at)).unzip();
             let returned = tool.and_then(|id| Some(self.main.events.tool(&id)?.output_tokens));
-            let session = agent.events.session(
+            let session = draft.events.session(
                 HarnessId::Cpc,
                 format!("{id}/{own}"),
                 project.clone(),
