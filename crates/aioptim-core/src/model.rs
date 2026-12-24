@@ -65,7 +65,7 @@ harnesses! {
     Grk "grk" "Grok Build" Behaviour,
     Vib "vib" "Vibe" Tokens,
     Kir "kir" "Kiro" Behaviour,
-    Agy "agy" "Antigravity" Behaviour,
+    Agy "agy" "Antigravity" Tokens,
     Zed "zed" "Zed" Tokens,
     Dvn "dvn" "Devin" Behaviour,
     Aid "aid" "Aider" Behaviour,

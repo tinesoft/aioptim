@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use aioptim_core::{HarnessId, RuleId};
+use common::antigravity::Conversation;
 use common::cline::Talk;
 use common::continue_dev;
 use common::copilot_cli;
@@ -154,6 +155,11 @@ fn stores_and_projects_stay_untouched() {
             chat.read(&m.project().join("n.rs"), &output(5000));
         }
         chat.say().save(home);
+        let mut conversation = Conversation::new(id, &m.project());
+        for _ in 0..3 {
+            conversation.read(&m.project().join("o.rs"), &output(5000));
+        }
+        conversation.save(home, "antigravity-cli");
     }
     set_read_only(home, true);
     let before = snapshot(home);
@@ -180,6 +186,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Cpv,
             HarnessId::Cpc,
             HarnessId::Vib,
+            HarnessId::Agy,
             HarnessId::Zed
         ]
     );

@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::model::{HarnessId, Session};
 use crate::Env;
 
+mod antigravity;
 mod claude_code;
 mod cline;
 mod codex;
@@ -179,6 +180,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &cursor::Cursor,
     &copilot_vscode::CopilotVsCode,
     &copilot_cli::CopilotCli,
+    &antigravity::Antigravity,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

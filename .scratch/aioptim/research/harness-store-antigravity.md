@@ -208,3 +208,30 @@ Third-party (reverse engineering and community; treat as unverified):
   - `.pb` reported as encrypted: https://discuss.ai.google.dev/t/how-can-we-read-conversations-that-we-ve-had-with-our-antigravity-assistants-from-other-programs/134342
   - No path override: https://discuss.ai.google.dev/t/feature-request-configurable-path-for-gemini-antigravity-cli-brain/147404
 - Sidebar index file: https://github.com/keisksw/antigravity-chat-recovery
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 20. **Not checked on a real session.** The numbers are second-hand, from codeburn
+([notes](https://github.com/getagentseal/codeburn/blob/main/docs/providers/antigravity.md) and
+`src/providers/antigravity.ts`) unless marked [exp], for antigravity-session-export. The tools are in Google's
+[hooks page](https://antigravity.google/docs/cli/hooks.md). `#1.2` is field 2 in the message in field 1.
+
+- **Tokens: recorded**, unlike what the tables above say. `gen_metadata(idx, data)` has a row per answer: `#1` the
+  chat, `#2` the packed `steps.idx` it led to. In the chat: `#4` usage, `#9.4` when it was made, `#19` the model's id,
+  `#21` the name people see, `#17` each attempt (`#2` usage, `#5` why it was tried again).
+- **Usage** (`ModelUsageStats`): `#2` input without the cache, `#3` output (`#9` thinking + `#10` answer), `#4` cache
+  write, `#5` cache read, `#11` response id. A fork repeats the response ids.
+- **Steps:** `steps(idx, step_type, status, metadata, step_payload)`. Types: 14 prompt (`payload #19.2`, else `#19.1`),
+  15 answer, 17 error (`payload #24.3`: `#2` name, `#7` code), 23 summary of the context (its usage in `metadata #9`,
+  its model in `#24`). Status: 2 runs, 3 done, 6 canceled, 7 error, 9 waits for the user, 12 interrupted.
+- **Times**, in `metadata`: `#1` created, `#32` started, `#7` answer finished, `#8` completed.
+- **Tools**, in `metadata #4`: `#1` id, `#2` name, `#3` arguments as JSON, `#6` result [exp].
+- **Results:** `payload #140.2`: `#1` text, `#6` an `Any` with a `RunCommand` (`#1` exit code, `#2` timed out). Older
+  versions: `payload #28`, with `#4` or `#21.1` text, `#6` exit code, `#37` timed out.
+- **Arguments** (Google): `read_file{Path, StartLine, EndLine, ByteOffset}`, `write_file{Path, Content}`,
+  `edit_file{Path, Target, Replacement}`, `run_command{CommandLine, WaitMsBeforeAsync, IsDaemon}`,
+  `call_mcp_tool{ServerName, ToolName, Arguments}`. The result of a command starts with `Command exited with code N.`.
+  Older names: `view_file{AbsolutePath}`, `write_to_file` and `replace_file_content{TargetFile}`.
+- **Conversation:** `trajectory_metadata_blob`: `#1.1` the folder's URI, `#5` the parent, `#8` what a subagent was
+  started with (`#8.11` for a fork), `#16` a copy to compare models. `agy acp` keeps its folder in `<id>.meta` (`cwd`),
+  in `~/.gemini/antigravity-acp/`.
