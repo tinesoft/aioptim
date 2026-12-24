@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, Row};
 use serde_json::Value;
 
-use super::common::{open_db, parse_ts, str_at, u64_at, xdg_data, ParseErrors};
+use super::common::{line_range, open_db, parse_ts, str_at, u64_at, xdg_data, ParseErrors};
 use super::{Adapter, AdapterWarning, ReadFile, StoreFile};
 use crate::model::{
     estimate_tokens, Call, Event, HarnessId, LineRange, Outcome, Replaced, Session, SessionKey,
@@ -295,10 +295,7 @@ fn tool(ask: &Value, result: Option<&Value>, folders: &[PathBuf]) -> ToolCall {
     }
     let number = |key: &str| input.get(key).and_then(Value::as_u64);
     if tool.kind == ToolKind::Read {
-        tool.range = match (number("start_line"), number("end_line")) {
-            (None | Some(0 | 1), None) => LineRange::Whole,
-            (from, to) => LineRange::Lines(from.unwrap_or(1), to.unwrap_or(u64::MAX)),
-        };
+        tool.range = line_range(number("start_line"), number("end_line"));
     }
     if tool.kind == ToolKind::Edit {
         let edits = input.get("edits").and_then(Value::as_array);

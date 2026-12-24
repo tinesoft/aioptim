@@ -9,7 +9,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
 use super::AdapterWarning;
-use crate::model::Replaced;
+use crate::model::{HarnessId, LineRange, Replaced, ToolCall, Usage};
 use crate::Env;
 
 /// The files and folders in `dir`, in name order.
@@ -200,6 +200,37 @@ pub(super) fn hunks(patch: &str) -> Vec<Replaced> {
         }
     }
     out
+}
+
+/// Gives an edit the files its patch changes, and what it replaces.
+pub(super) fn apply_patch(tool: &mut ToolCall, folder: &Path, patch: &str) {
+    tool.changed = patched(patch).map(|f| folder.join(f)).collect();
+    // A patch to several files doesn't say here which hunk is whose.
+    if tool.changed.len() == 1 {
+        tool.replaced = hunks(patch);
+    }
+}
+
+/// The lines a read asked for, from the first and last number it gave.
+pub(super) fn line_range(from: Option<u64>, to: Option<u64>) -> LineRange {
+    match (from, to) {
+        (None | Some(0 | 1), None) => LineRange::Whole,
+        (from, to) => LineRange::Lines(from.unwrap_or(1), to.unwrap_or(u64::MAX)),
+    }
+}
+
+/// An id for a call of a harness that records none. A fork copies the time and the tokens, so the
+/// copy gets the same one.
+pub(super) fn call_id(harness: HarnessId, ts: DateTime<Utc>, u: &Usage) -> String {
+    format!(
+        "{} {} {} {} {} {}",
+        harness.code(),
+        ts.timestamp_millis(),
+        u.input,
+        u.output,
+        u.cache_read,
+        u.cache_write
+    )
 }
 
 /// Records that could not be read: how many, and what was wrong with the first.

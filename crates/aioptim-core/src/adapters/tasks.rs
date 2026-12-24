@@ -13,7 +13,9 @@ use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use super::common::{content_text, entries, first_line, hunks, patched, str_at, u64_at};
+use super::common::{
+    apply_patch, call_id, content_text, entries, first_line, line_range, str_at, u64_at,
+};
 use super::{ReadFile, StoreFile};
 use crate::model::{
     estimate_tokens, AddOn, AddOnKind, Call, Event, HarnessId, LineRange, Outcome, Replaced,
@@ -89,7 +91,7 @@ impl Tasks {
             .find_map(|m| project(&content_text(m.get("content"))))
             .or_else(|| listed_project(task.parent()?.parent()?, &id));
         let mut t = Transcript {
-            code: self.harness.code(),
+            harness: self.harness,
             folder: project.clone().unwrap_or_default(),
             log: log.iter().filter_map(|m| self.logged(m)).collect(),
             model: String::new(),
@@ -180,7 +182,7 @@ fn listed_project(root: &Path, id: &str) -> Option<PathBuf> {
 }
 
 struct Transcript {
-    code: &'static str,
+    harness: HarnessId,
     /// Where the relative paths of its tools start.
     folder: PathBuf,
     log: VecDeque<Logged>,
@@ -205,17 +207,7 @@ impl Transcript {
                 Some(Logged::Request(ts, usage)) => {
                     called = true;
                     // The harness gives a response no id that every version keeps.
-                    let id = ts.map(|ts| {
-                        format!(
-                            "{} {} {} {} {} {}",
-                            self.code,
-                            ts.timestamp_millis(),
-                            usage.input,
-                            usage.output,
-                            usage.cache_read,
-                            usage.cache_write
-                        )
-                    });
+                    let id = ts.map(|ts| call_id(self.harness, ts, &usage));
                     self.events.push(Event::Call(Call {
                         id,
                         ts,
@@ -337,14 +329,10 @@ impl Transcript {
                     .find_map(|k| str_at(input, k));
                 tool.file = file.map(|f| self.folder.join(f));
                 let patch = str_at(input, "patch").or_else(|| str_at(input, "input"));
-                let patch = patch.unwrap_or_default();
-                tool.changed = patched(patch).map(|f| self.folder.join(f)).collect();
-                tool.replaced = match str_at(input, "diff") {
-                    Some(diff) => search_blocks(diff),
-                    // A patch to several files doesn't say here which hunk is whose.
-                    None if tool.changed.len() == 1 => hunks(patch),
-                    None => vec![],
-                };
+                apply_patch(&mut tool, &self.folder, patch.unwrap_or_default());
+                if let Some(diff) = str_at(input, "diff") {
+                    tool.replaced = search_blocks(diff);
+                }
                 let both = |old, new| Some((str_at(input, old)?, str_at(input, new)?));
                 if let Some((old, new)) = both("old_string", "new_string") {
                     tool.replaced = vec![Replaced::new(old, new)];
@@ -598,12 +586,8 @@ fn target(input: &Value) -> Option<(&str, LineRange)> {
         let v = v.get(key)?;
         v.as_u64().or_else(|| v.as_str()?.trim().parse().ok())
     };
-    let lines = |from: Option<u64>, to: Option<u64>| match (from, to) {
-        (None | Some(0 | 1), None) => LineRange::Whole,
-        (from, to) => LineRange::Lines(from.unwrap_or(1), to.unwrap_or(u64::MAX)),
-    };
     let Some(files) = input.get("files").and_then(Value::as_array) else {
-        let range = lines(number(input, "start_line"), number(input, "end_line"));
+        let range = line_range(number(input, "start_line"), number(input, "end_line"));
         return Some((str_at(input, "path")?, range));
     };
     let [file] = files.as_slice() else {
@@ -615,7 +599,7 @@ fn target(input: &Value) -> Option<(&str, LineRange)> {
     let range = match ranges.map(Vec::as_slice).unwrap_or_default() {
         [] => LineRange::Whole,
         // Several parts are known only by the first.
-        [first, ..] => lines(number(first, "start"), number(first, "end")),
+        [first, ..] => line_range(number(first, "start"), number(first, "end")),
     };
     Some((str_at(file, "path")?, range))
 }

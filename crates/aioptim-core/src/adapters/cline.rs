@@ -14,7 +14,8 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::common::{
-    content_text, editor_storage, entries, first_line, hunks, parse_ts, patched, str_at, u64_at,
+    apply_patch, call_id, content_text, editor_storage, entries, first_line, line_range, parse_ts,
+    str_at, u64_at,
 };
 use super::tasks::{self, time, Tasks};
 use super::{Adapter, AdapterWarning, ReadFile, StoreFile};
@@ -277,17 +278,8 @@ impl Transcript {
 
     fn call(&mut self, metrics: Option<&Value>, ts: Option<DateTime<Utc>>) {
         let usage = metrics.and_then(usage);
-        // A fork copies messages with their time and tokens.
-        let id = ts.zip(usage).map(|(ts, u)| {
-            format!(
-                "cln {} {} {} {} {}",
-                ts.timestamp_millis(),
-                u.input,
-                u.output,
-                u.cache_read,
-                u.cache_write
-            )
-        });
+        let id = ts.zip(usage);
+        let id = id.map(|(ts, u)| call_id(HarnessId::Cln, ts, &u));
         self.events.push(Event::Call(Call {
             id,
             ts,
@@ -334,12 +326,7 @@ impl Transcript {
             ToolKind::Edit => {
                 tool.file = str_at(input, "path").map(|p| self.folder.join(p));
                 let patch = input.as_str().or_else(|| str_at(input, "input"));
-                let patch = patch.unwrap_or_default();
-                tool.changed = patched(patch).map(|f| self.folder.join(f)).collect();
-                // A patch to several files doesn't say here which hunk is whose.
-                if tool.changed.len() == 1 {
-                    tool.replaced = hunks(patch);
-                }
+                apply_patch(&mut tool, &self.folder, patch.unwrap_or_default());
                 let both = str_at(input, "old_text").zip(str_at(input, "new_text"));
                 if let Some((old, new)) = both {
                     tool.replaced = vec![Replaced::new(old, new)];
@@ -474,10 +461,7 @@ fn command_line(command: &Value) -> Option<String> {
 
 fn range(file: &Value) -> LineRange {
     let number = |key: &str| file.get(key).and_then(Value::as_u64);
-    match (number("start_line"), number("end_line")) {
-        (None | Some(0 | 1), None) => LineRange::Whole,
-        (from, to) => LineRange::Lines(from.unwrap_or(1), to.unwrap_or(u64::MAX)),
-    }
+    line_range(number("start_line"), number("end_line"))
 }
 
 fn kind(name: &str) -> ToolKind {
