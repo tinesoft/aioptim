@@ -1,0 +1,381 @@
+//! The local database: numbers about each session, kept after the harness deletes the session
+//! (ADR 0002). It holds no session text, command or prompt: a hit's subject is only a hash.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::adapters::StoreFile;
+use crate::model::{Call, Event, HarnessId, Session, Usage};
+use crate::rules::{Hit, RuleId, Waste};
+use crate::Result;
+
+/// Bump when an adapter or a rule reads a session differently: every store file is read again.
+const READER_VERSION: i64 = 1;
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY, harness TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
+    mtime INTEGER NOT NULL, size INTEGER NOT NULL, version INTEGER NOT NULL, problem TEXT);
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY, file INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    harness TEXT NOT NULL, session TEXT NOT NULL, root TEXT NOT NULL, project TEXT NOT NULL,
+    started INTEGER NOT NULL, updated INTEGER NOT NULL, active_ms INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS sessions_file ON sessions(file);
+CREATE INDEX IF NOT EXISTS sessions_updated ON sessions(updated);
+CREATE TABLE IF NOT EXISTS usage (
+    session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, model TEXT NOT NULL,
+    calls INTEGER NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL,
+    cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, cache_write_1h INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS usage_session ON usage(session);
+CREATE TABLE IF NOT EXISTS hits (
+    session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, rule TEXT NOT NULL,
+    subject INTEGER NOT NULL, count INTEGER NOT NULL, entered INTEGER NOT NULL,
+    carried INTEGER NOT NULL, rewritten INTEGER NOT NULL, ms INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS hits_session ON hits(session);
+CREATE TABLE IF NOT EXISTS calls (
+    id INTEGER PRIMARY KEY, session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS calls_session ON calls(session);
+";
+
+pub(crate) struct Db {
+    conn: Connection,
+}
+
+/// Size and time of a store file: when both are unchanged, it isn't read again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    pub mtime: i64,
+    pub size: i64,
+}
+
+impl Stamp {
+    pub fn of(path: &Path) -> Option<Stamp> {
+        let meta = fs::metadata(path).ok()?;
+        let mtime = meta
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some(Stamp {
+            mtime: mtime.as_nanos() as i64,
+            size: meta.len() as i64,
+        })
+    }
+}
+
+/// One session's numbers.
+#[derive(Debug, Clone)]
+pub(crate) struct SessionRow {
+    pub id: i64,
+    pub harness: HarnessId,
+    pub session: String,
+    /// The session the user started: itself, or a subagent's parent.
+    pub root: String,
+    pub project: String,
+    pub path: PathBuf,
+    pub updated: DateTime<Utc>,
+    pub active_ms: u64,
+    pub usage: Vec<(String, u64, Usage)>,
+    pub hits: Vec<HitRow>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HitRow {
+    pub rule: RuleId,
+    pub subject: i64,
+    pub waste: Waste,
+    pub ms: u64,
+}
+
+fn hash(parts: &[&str]) -> i64 {
+    let mut h = blake3::Hasher::new();
+    for p in parts {
+        h.update(p.as_bytes());
+        h.update(&[0]);
+    }
+    let mut first = [0; 8];
+    first.copy_from_slice(&h.finalize().as_bytes()[..8]);
+    i64::from_le_bytes(first)
+}
+
+/// Identifies a finding: the same rule on the same subject in the same project.
+pub(crate) fn finding_hash(project: &str, rule: RuleId, subject: &str) -> i64 {
+    hash(&[project, rule.name(), subject])
+}
+
+impl Db {
+    pub fn open(dir: &Path) -> Result<Db> {
+        fs::create_dir_all(dir)?;
+        let conn = Connection::open(dir.join("aioptim.db"))?;
+        conn.busy_timeout(std::time::Duration::from_secs(10))?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Db { conn })
+    }
+
+    /// The stamps of the store files already read by this version.
+    pub fn stamps(&self) -> Result<HashMap<PathBuf, Stamp>> {
+        let mut s = self
+            .conn
+            .prepare("SELECT path, mtime, size FROM files WHERE version = ?1")?;
+        let rows = s.query_map([READER_VERSION], |r| {
+            Ok((
+                PathBuf::from(r.get::<_, String>(0)?),
+                Stamp {
+                    mtime: r.get(1)?,
+                    size: r.get(2)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn transaction<T>(&mut self, work: impl FnOnce(&Writer) -> Result<T>) -> Result<T> {
+        let tx = self.conn.transaction()?;
+        let out = work(&Writer { conn: &tx })?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Drops the start of a session that was copied from another one, as a fork or a resumed
+    /// session is, so its tokens count once.
+    pub fn drop_copied(&self, session: &mut Session, own: Option<i64>) -> Result<()> {
+        drop_copied(&self.conn, session, own)
+    }
+
+    pub fn sessions(&self, since: Option<DateTime<Utc>>) -> Result<Vec<SessionRow>> {
+        let since = since.map_or(i64::MIN, |t| t.timestamp_millis());
+        let mut s = self.conn.prepare(
+            "SELECT s.id, s.harness, s.session, s.root, s.project, f.path, s.updated, s.active_ms
+             FROM sessions s JOIN files f ON f.id = s.file
+             WHERE s.updated >= ?1 ORDER BY s.updated DESC, s.id",
+        )?;
+        let mut out: Vec<SessionRow> = vec![];
+        let mut rows = s.query([since])?;
+        while let Some(r) = rows.next()? {
+            let Some(harness) = HarnessId::from_code(&r.get::<_, String>(1)?) else {
+                continue;
+            };
+            out.push(SessionRow {
+                id: r.get(0)?,
+                harness,
+                session: r.get(2)?,
+                root: r.get(3)?,
+                project: r.get(4)?,
+                path: PathBuf::from(r.get::<_, String>(5)?),
+                updated: DateTime::from_timestamp_millis(r.get(6)?).unwrap_or_default(),
+                active_ms: r.get(7)?,
+                usage: vec![],
+                hits: vec![],
+            });
+        }
+        let at: HashMap<i64, usize> = out.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
+        let mut s = self.conn.prepare(
+            "SELECT session, model, calls, input, output, cache_read, cache_write, cache_write_1h
+             FROM usage",
+        )?;
+        let mut rows = s.query([])?;
+        while let Some(r) = rows.next()? {
+            if let Some(&i) = at.get(&r.get::<_, i64>(0)?) {
+                out[i].usage.push((
+                    r.get(1)?,
+                    r.get(2)?,
+                    Usage {
+                        input: r.get(3)?,
+                        output: r.get(4)?,
+                        cache_read: r.get(5)?,
+                        cache_write: r.get(6)?,
+                        cache_write_1h: r.get(7)?,
+                    },
+                ));
+            }
+        }
+        let mut s = self
+            .conn
+            .prepare("SELECT session, rule, subject, entered, carried, rewritten, ms FROM hits")?;
+        let mut rows = s.query([])?;
+        while let Some(r) = rows.next()? {
+            let rule = RuleId::from_name(&r.get::<_, String>(1)?);
+            if let (Some(&i), Some(rule)) = (at.get(&r.get::<_, i64>(0)?), rule) {
+                out[i].hits.push(HitRow {
+                    rule,
+                    subject: r.get(2)?,
+                    waste: Waste {
+                        entered: r.get(3)?,
+                        carried: r.get(4)?,
+                        rewritten: r.get(5)?,
+                    },
+                    ms: r.get(6)?,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Sessions the user started, and store files with a problem, for one harness.
+    pub fn counts(&self, harness: HarnessId) -> Result<(u64, Vec<String>)> {
+        let sessions = self.conn.query_row(
+            "SELECT count(DISTINCT root) FROM sessions WHERE harness = ?1",
+            [harness.code()],
+            |r| r.get(0),
+        )?;
+        let mut s = self.conn.prepare(
+            "SELECT problem FROM files WHERE harness = ?1 AND problem IS NOT NULL ORDER BY path",
+        )?;
+        let problems = s
+            .query_map([harness.code()], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok((sessions, problems))
+    }
+}
+
+/// Writes inside one transaction.
+pub(crate) struct Writer<'a> {
+    conn: &'a Connection,
+}
+
+impl Writer<'_> {
+    /// Replaces what is known of a store file, and returns its id.
+    pub fn file(
+        &self,
+        harness: HarnessId,
+        file: &StoreFile,
+        stamp: Stamp,
+        problem: Option<&str>,
+    ) -> Result<i64> {
+        let path = file.path.to_string_lossy();
+        self.conn
+            .execute("DELETE FROM files WHERE path = ?1", [&path])?;
+        self.conn.execute(
+            "INSERT INTO files (harness, path, mtime, size, version, problem)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                harness.code(),
+                path,
+                stamp.mtime,
+                stamp.size,
+                READER_VERSION,
+                problem
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn drop_copied(&self, session: &mut Session) -> Result<()> {
+        drop_copied(self.conn, session, None)
+    }
+
+    pub fn session(
+        &self,
+        file: i64,
+        session: &Session,
+        project: &str,
+        active_ms: u64,
+        hits: &[Hit],
+    ) -> Result<()> {
+        let root = session.parent.as_ref().unwrap_or(&session.key);
+        self.conn.execute(
+            "INSERT INTO sessions (file, harness, session, root, project, started, updated, active_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                file,
+                session.key.harness.code(),
+                session.key.id,
+                root.id,
+                project,
+                session.started.timestamp_millis(),
+                session.updated.timestamp_millis(),
+                active_ms
+            ],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        let mut usage: Vec<(&str, u64, Usage)> = vec![];
+        for call in calls(session) {
+            if let Some(call_id) = &call.id {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO calls (id, session) VALUES (?1, ?2)",
+                    params![hash(&[call_id]), id],
+                )?;
+            }
+            let Some(u) = call.usage else { continue };
+            match usage.iter_mut().find(|(m, ..)| *m == call.model) {
+                Some((_, n, sum)) => {
+                    *n += 1;
+                    sum.input += u.input;
+                    sum.output += u.output;
+                    sum.cache_read += u.cache_read;
+                    sum.cache_write += u.cache_write;
+                    sum.cache_write_1h += u.cache_write_1h;
+                }
+                None => usage.push((&call.model, 1, u)),
+            }
+        }
+        for (model, n, u) in usage {
+            self.conn.execute(
+                "INSERT INTO usage VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    id,
+                    model,
+                    n,
+                    u.input,
+                    u.output,
+                    u.cache_read,
+                    u.cache_write,
+                    u.cache_write_1h
+                ],
+            )?;
+        }
+        for h in hits {
+            self.conn.execute(
+                "INSERT INTO hits VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    id,
+                    h.rule.name(),
+                    finding_hash(project, h.rule, &h.subject),
+                    h.count,
+                    h.waste.entered,
+                    h.waste.carried,
+                    h.waste.rewritten,
+                    h.ms
+                ],
+            )?;
+        }
+        Ok(())
+    }
+}
+
+fn calls(session: &Session) -> impl Iterator<Item = &Call> {
+    session.events.iter().filter_map(|e| match e {
+        Event::Call(c) => Some(c),
+        _ => None,
+    })
+}
+
+/// Cuts the events up to the last call of the leading run of calls that another session owns.
+fn drop_copied(conn: &Connection, session: &mut Session, own: Option<i64>) -> Result<()> {
+    let mut owner = conn.prepare_cached("SELECT session FROM calls WHERE id = ?1")?;
+    let mut cut = 0;
+    for (i, event) in session.events.iter().enumerate() {
+        let Event::Call(call) = event else { continue };
+        let Some(id) = &call.id else { break };
+        let found: Option<i64> = owner.query_row([hash(&[id])], |r| r.get(0)).optional()?;
+        match found {
+            Some(o) if Some(o) != own => cut = i + 1,
+            _ => break,
+        }
+    }
+    if cut > 0 {
+        // The tools of the last copied call were copied with it.
+        while cut < session.events.len() && matches!(session.events[cut], Event::Tool(_)) {
+            cut += 1;
+        }
+        session.events.drain(..cut);
+    }
+    Ok(())
+}

@@ -1,0 +1,250 @@
+//! The session model shared by the adapters, the database and the rules.
+
+use std::path::PathBuf;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+
+/// How much a harness's sessions let aioptim find.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tier {
+    /// Every finding, with token and time savings.
+    Full,
+    /// Token savings, with gaps where a field isn't recorded.
+    Tokens,
+    /// No token savings.
+    Behaviour,
+}
+
+impl Tier {
+    pub fn name(self) -> &'static str {
+        match self {
+            Tier::Full => "full",
+            Tier::Tokens => "tokens",
+            Tier::Behaviour => "behaviour",
+        }
+    }
+}
+
+/// Static facts about one harness.
+#[derive(Debug)]
+pub struct HarnessInfo {
+    pub id: HarnessId,
+    pub code: &'static str,
+    pub name: &'static str,
+    pub tier: Tier,
+}
+
+macro_rules! harnesses {
+    ($($id:ident $code:literal $name:literal $tier:ident,)*) => {
+        /// A harness, identified by its fixed 3-letter code (the same as in aigrep).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum HarnessId { $($id,)* }
+
+        static HARNESSES: &[HarnessInfo] = &[
+            $(HarnessInfo { id: HarnessId::$id, code: $code, name: $name, tier: Tier::$tier },)*
+        ];
+    };
+}
+
+harnesses! {
+    Cla "cla" "Claude Code" Full,
+    Cdx "cdx" "Codex CLI" Full,
+    Opc "opc" "opencode" Full,
+    Kil "kil" "Kilo Code" Tokens,
+    Qwn "qwn" "Qwen Code" Tokens,
+    Gse "gse" "goose" Tokens,
+    Fdr "fdr" "Factory Droid" Tokens,
+    Cln "cln" "Cline" Tokens,
+    Cnt "cnt" "Continue" Tokens,
+    Cur "cur" "Cursor" Tokens,
+    Cpv "cpv" "Copilot VS Code" Tokens,
+    Cpc "cpc" "Copilot CLI" Behaviour,
+    Grk "grk" "Grok Build" Behaviour,
+    Vib "vib" "Vibe" Behaviour,
+    Kir "kir" "Kiro" Behaviour,
+    Agy "agy" "Antigravity" Behaviour,
+    Zed "zed" "Zed" Behaviour,
+    Dvn "dvn" "Devin" Behaviour,
+    Aid "aid" "Aider" Behaviour,
+}
+
+impl HarnessId {
+    /// Every harness, in the order Sources lists them.
+    pub fn all() -> &'static [HarnessInfo] {
+        HARNESSES
+    }
+
+    pub fn info(self) -> &'static HarnessInfo {
+        &HARNESSES[self as usize]
+    }
+
+    pub fn code(self) -> &'static str {
+        self.info().code
+    }
+
+    pub fn from_code(code: &str) -> Option<HarnessId> {
+        HARNESSES.iter().find(|h| h.code == code).map(|h| h.id)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub struct SessionKey {
+    pub harness: HarnessId,
+    pub id: String,
+}
+
+/// One conversation with a harness, as an adapter read it from one store file.
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub key: SessionKey,
+    /// `None` when the store records no project.
+    pub project: Option<PathBuf>,
+    pub title: Option<String>,
+    pub started: DateTime<Utc>,
+    pub updated: DateTime<Utc>,
+    /// The session that started this one, for a subagent session.
+    pub parent: Option<SessionKey>,
+    pub events: Vec<Event>,
+}
+
+/// What happened in a session, in order.
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// The user wrote something.
+    Prompt { ts: Option<DateTime<Utc>> },
+    /// One request to the model.
+    Call(Call),
+    /// One tool the model ran, with its result. It comes after the call that asked for it.
+    Tool(ToolCall),
+    /// The harness replaced the context with a summary.
+    Compaction { ts: Option<DateTime<Utc>> },
+}
+
+impl Event {
+    /// When the event ended.
+    pub fn ts(&self) -> Option<DateTime<Utc>> {
+        match self {
+            Event::Prompt { ts } | Event::Compaction { ts } => *ts,
+            Event::Call(c) => c.ts,
+            Event::Tool(t) => t.ended.or(t.started),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Call {
+    /// The provider's id for the response; a copied session repeats it.
+    pub id: Option<String>,
+    pub ts: Option<DateTime<Utc>>,
+    pub model: String,
+    pub usage: Option<Usage>,
+}
+
+/// The tokens of one call, as billed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// Fresh input, outside the cache.
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    /// Written to the short-lived cache.
+    pub cache_write: u64,
+    /// Written to the one-hour cache.
+    pub cache_write_1h: u64,
+}
+
+impl Usage {
+    /// Everything sent to the model.
+    pub fn context(&self) -> u64 {
+        self.input + self.cache_read + self.cache_write + self.cache_write_1h
+    }
+
+    /// Field by field: a harness can record one call several times while it streams.
+    pub fn max(self, o: Usage) -> Usage {
+        Usage {
+            input: self.input.max(o.input),
+            output: self.output.max(o.output),
+            cache_read: self.cache_read.max(o.cache_read),
+            cache_write: self.cache_write.max(o.cache_write),
+            cache_write_1h: self.cache_write_1h.max(o.cache_write_1h),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolKind {
+    Read,
+    Search,
+    Edit,
+    Shell,
+    Mcp,
+    Subagent,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Ok,
+    Failed,
+    /// The user refused it, or stopped it.
+    Rejected,
+    /// No result was recorded.
+    Unknown,
+}
+
+/// The lines a read covered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineRange {
+    Whole,
+    /// First and last line, from 1.
+    Lines(u64, u64),
+}
+
+impl LineRange {
+    pub fn covers(self, other: LineRange) -> bool {
+        match (self, other) {
+            (LineRange::Whole, _) => true,
+            (LineRange::Lines(..), LineRange::Whole) => false,
+            (LineRange::Lines(a, b), LineRange::Lines(c, d)) => a <= c && d <= b,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ToolCall {
+    pub name: String,
+    pub kind: ToolKind,
+    /// The file it read or changed.
+    pub file: Option<PathBuf>,
+    /// For a read.
+    pub range: LineRange,
+    /// For a shell tool.
+    pub command: Option<String>,
+    /// It ran on while the model continued, so its duration means nothing.
+    pub background: bool,
+    /// The size of the result the model saw, estimated from its text.
+    pub output_tokens: u64,
+    pub outcome: Outcome,
+    /// The text of a failed result.
+    pub error: Option<String>,
+    pub started: Option<DateTime<Utc>>,
+    pub ended: Option<DateTime<Utc>>,
+}
+
+impl ToolCall {
+    pub fn duration_ms(&self) -> u64 {
+        match (self.background, self.started, self.ended) {
+            (false, Some(a), Some(b)) => (b - a).num_milliseconds().max(0) as u64,
+            _ => 0,
+        }
+    }
+}
+
+/// About how many tokens a text takes. Harnesses don't record the size of each tool result, so
+/// this is the usual estimate of four characters each.
+pub(crate) fn estimate_tokens(text: &str) -> u64 {
+    text.chars().count().div_ceil(4) as u64
+}

@@ -1,0 +1,215 @@
+//! Shell commands, reduced to what identifies them, so the same command counts as one across
+//! runs with different flags, folders and pipes.
+
+/// Programs that say little about what the command line is for.
+const PREPARE: &[&str] = &[
+    "cd", "pushd", "popd", "export", "source", ".", "set", "echo", "mkdir", "true", "sleep",
+    "test", "[",
+];
+/// Words to skip before the program.
+const WRAPPERS: &[&str] = &["sudo", "time", "nohup", "command", "exec", "env"];
+/// Programs whose first argument is data, not a subcommand.
+const PLAIN: &[&str] = &[
+    "cat", "ls", "grep", "rg", "find", "sed", "awk", "head", "tail", "curl", "wget", "rm", "cp",
+    "mv", "touch", "chmod", "psql", "sqlite3", "jq", "tree", "wc", "diff", "which", "kill", "ps",
+];
+/// Interpreters: the script is what matters.
+const INTERPRETERS: &[&str] = &[
+    "bash", "sh", "zsh", "node", "python", "python3", "ruby", "deno", "bun", "tsx",
+];
+/// Runners whose subcommand names another command.
+const NESTED: &[&str] = &[
+    "run",
+    "exec",
+    "compose",
+    "dlx",
+    "x",
+    "tool",
+    "poetry",
+    "manage.py",
+];
+
+/// The words of each simple command in a command line, quotes removed. Pipes, redirections and
+/// comments end a command.
+fn commands(line: &str) -> Vec<Vec<String>> {
+    let mut all: Vec<Vec<String>> = vec![vec![]];
+    let mut word = String::new();
+    let mut started = false;
+    let mut skip = false; // after a pipe or a redirection, until the next command
+    let mut chars = line.chars().peekable();
+    macro_rules! end_word {
+        () => {
+            if started && !skip && !word.is_empty() {
+                all.last_mut()
+                    .expect("never empty")
+                    .push(std::mem::take(&mut word));
+            }
+            word.clear();
+            #[allow(unused_assignments)]
+            {
+                started = false;
+            }
+        };
+    }
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some('\n') | None => {}
+                Some(n) => {
+                    word.push(n);
+                    started = true;
+                }
+            },
+            '\'' | '"' => {
+                started = true;
+                while let Some(q) = chars.next() {
+                    if q == c {
+                        break;
+                    }
+                    if q == '\\' && c == '"' {
+                        word.extend(chars.next());
+                    } else {
+                        word.push(q);
+                    }
+                }
+            }
+            '&' if chars.peek() == Some(&'>') => {
+                end_word!();
+                skip = true;
+            }
+            '&' | ';' | '\n' => {
+                // `2>&1` is a redirection, not the end of a command.
+                if c == '&' && skip && chars.peek().is_some_and(char::is_ascii_digit) {
+                    continue;
+                }
+                end_word!();
+                while chars.peek() == Some(&c) {
+                    chars.next();
+                }
+                skip = false;
+                all.push(vec![]);
+            }
+            '|' => {
+                end_word!();
+                if chars.peek() == Some(&'|') {
+                    chars.next();
+                    skip = false;
+                    all.push(vec![]);
+                } else {
+                    skip = true;
+                }
+            }
+            '>' | '<' => {
+                if !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()) {
+                    word.clear();
+                    started = false;
+                }
+                end_word!();
+                skip = true;
+            }
+            '#' if !started => {
+                while chars.peek().is_some_and(|n| *n != '\n') {
+                    chars.next();
+                }
+            }
+            c if c.is_whitespace() => {
+                end_word!();
+            }
+            c => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    end_word!();
+    all.retain(|w| !w.is_empty());
+    all
+}
+
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    })
+}
+
+/// The words of the command that does the work: not the `cd` or `export` before it, and
+/// without `sudo`, `timeout 60` or variables in front.
+fn main_command(line: &str) -> Vec<String> {
+    let mut fallback = vec![];
+    for words in commands(line) {
+        let mut rest = words.as_slice();
+        loop {
+            match rest.first().map(String::as_str) {
+                Some(w) if is_assignment(w) || WRAPPERS.contains(&w) => rest = &rest[1..],
+                Some("timeout") => {
+                    rest = &rest[1..];
+                    while rest
+                        .first()
+                        .is_some_and(|w| w.starts_with('-') || w.as_bytes()[0].is_ascii_digit())
+                    {
+                        rest = &rest[1..];
+                    }
+                }
+                _ => break,
+            }
+        }
+        let Some(program) = rest.first() else {
+            continue;
+        };
+        if PREPARE.contains(&program.as_str()) {
+            if fallback.is_empty() {
+                fallback = rest.to_vec();
+            }
+            continue;
+        }
+        return rest.to_vec();
+    }
+    fallback
+}
+
+/// What the command is, without its arguments: `cargo test`, `npm run lint`, `./scripts/e2e.sh`.
+pub(crate) fn key(line: &str) -> String {
+    let words = main_command(line);
+    let Some(first) = words.first() else {
+        return String::new();
+    };
+    let program = if first.starts_with("./") {
+        first.as_str()
+    } else {
+        first.rsplit(['/', '\\']).next().unwrap_or(first)
+    };
+    let mut args = words[1..].iter().filter(|w| !w.starts_with('-'));
+    let mut out = program.to_owned();
+    if PLAIN.contains(&program) {
+        return out;
+    }
+    if program == "npx" || program == "bunx" {
+        return args.next().cloned().unwrap_or(out);
+    }
+    if INTERPRETERS.contains(&program) {
+        if words.get(1).is_some_and(|w| w == "-m") {
+            return words[..words.len().min(3)].join(" ");
+        }
+        if words.get(1).is_some_and(|w| w == "-c" || w == "-e") {
+            return out;
+        }
+    }
+    for _ in 0..3 {
+        let Some(arg) = args.next() else { break };
+        let is_script = INTERPRETERS.contains(&program);
+        let is_name = arg.len() <= 40
+            && arg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_:.@".contains(&b))
+            && arg.as_bytes()[0].is_ascii_alphabetic();
+        if !(is_name || is_script) {
+            break;
+        }
+        out.push(' ');
+        out.push_str(arg);
+        if !NESTED.contains(&arg.as_str()) {
+            break;
+        }
+    }
+    out
+}

@@ -1,0 +1,123 @@
+//! Shared helpers for tests that drive `aioptim-core` on a fake home.
+#![allow(dead_code)]
+
+pub mod transcript;
+
+use std::path::{Path, PathBuf};
+
+use aioptim_core::{Aioptim, Env, Filter, Finding, ProjectReport, Report, RuleId};
+use chrono::Duration;
+use tempfile::TempDir;
+pub use transcript::{now, write, Transcript};
+
+/// An empty machine: a home with one project folder, and an empty `AIOPTIM_HOME`.
+pub struct Machine {
+    pub home: TempDir,
+    pub data: TempDir,
+}
+
+impl Machine {
+    pub fn new() -> Self {
+        let m = Machine {
+            home: TempDir::new().unwrap(),
+            data: TempDir::new().unwrap(),
+        };
+        std::fs::create_dir_all(m.project()).unwrap();
+        m
+    }
+
+    pub fn project(&self) -> PathBuf {
+        self.home.path().join("code/shop")
+    }
+
+    pub fn session(&self, id: &str) -> Transcript {
+        Transcript::new(id, &self.project(), 1)
+    }
+
+    /// Two sessions built the same way, which is enough for a finding.
+    pub fn twice(&self, build: impl Fn(&mut Transcript)) {
+        for id in ["s1", "s2"] {
+            let mut t = self.session(id);
+            build(&mut t);
+            t.save(self.home.path());
+        }
+    }
+
+    pub fn write(&self, file: &str, text: &str) {
+        write(&self.project().join(file), text);
+    }
+
+    pub fn config(&self, text: &str) {
+        write(&self.data.path().join("config.toml"), text);
+    }
+
+    pub fn env(&self) -> Env {
+        Env::new(
+            self.home.path().to_path_buf(),
+            self.home.path().join(".local/share"),
+            [(
+                "AIOPTIM_HOME".to_owned(),
+                self.data.path().display().to_string(),
+            )],
+        )
+    }
+
+    pub fn open(&self) -> Aioptim {
+        let mut core = Aioptim::open(self.env()).unwrap();
+        core.scan(&mut |_| {}).unwrap();
+        core
+    }
+
+    pub fn report(&self) -> Report {
+        self.open().findings(&last_30_days()).unwrap()
+    }
+
+    /// The report of the only project.
+    pub fn only(&self) -> ProjectReport {
+        let mut projects = self.report().projects;
+        assert_eq!(projects.len(), 1, "{projects:#?}");
+        projects.remove(0)
+    }
+
+    pub fn findings(&self, rule: RuleId) -> Vec<Finding> {
+        self.report()
+            .projects
+            .into_iter()
+            .flat_map(|p| p.findings)
+            .filter(|f| f.rule == rule)
+            .collect()
+    }
+
+    /// The only finding of this rule.
+    pub fn finding(&self, rule: RuleId) -> Finding {
+        let mut all = self.findings(rule);
+        assert_eq!(all.len(), 1, "{all:#?}");
+        all.remove(0)
+    }
+}
+
+pub fn last_30_days() -> Filter {
+    Filter {
+        since: Some(now() - Duration::days(30)),
+        min_sessions: 2,
+        ..Filter::default()
+    }
+}
+
+/// Every file and folder under `root`: its size, time and contents.
+pub fn snapshot(root: &Path) -> Vec<(PathBuf, std::time::SystemTime, Vec<u8>)> {
+    let mut out = vec![];
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(path) = stack.pop() {
+        let meta = std::fs::symlink_metadata(&path).unwrap();
+        let mut bytes = vec![];
+        if meta.is_dir() {
+            stack.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+        } else {
+            bytes = std::fs::read(&path).unwrap();
+        }
+        out.push((path, meta.modified().unwrap(), bytes));
+    }
+    out.sort();
+    out
+}

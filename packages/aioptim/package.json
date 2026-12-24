@@ -1,0 +1,33 @@
+{
+  "name": "@aioptim/cli",
+  "version": "0.1.0",
+  "description": "Find what to change in your projects to spend fewer tokens and less time on AI coding",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tinesoft/aioptim.git"
+  },
+  "homepage": "https://github.com/tinesoft/aioptim",
+  "bin": {
+    "aioptim": "bin/aioptim.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@aioptim/darwin-arm64": "0.0.0",
+    "@aioptim/darwin-x64": "0.0.0",
+    "@aioptim/linux-x64-gnu": "0.0.0",
+    "@aioptim/linux-arm64-gnu": "0.0.0",
+    "@aioptim/win32-x64-msvc": "0.0.0"
+  }
+}

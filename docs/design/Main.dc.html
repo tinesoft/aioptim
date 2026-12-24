@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>aioptim · terminal prototype</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#e6b552}a:hover{color:#f3cd80}
+</style>
+</helmet>
+<div data-opt-root="1" tabindex="0" role="application" aria-label="aioptim terminal prototype: click, then use the keyboard" style="{{ rootStyle }}">
+<div data-opt-term="1" style="{{ termStyle }}">
+<sc-for list="{{ bgs }}" as="b" hint-placeholder-count="0"><div style="{{ b.s }}"></div></sc-for>
+<sc-for list="{{ txt }}" as="c" hint-placeholder-count="0"><span style="{{ c.s }}">{{ c.t }}</span></sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["fixes","finding","spend","sessions","proof","sources","settings","splash","apply","retro","report","help"],"default":"fixes","tsType":"string","section":"Screen"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","tsType":"string"},"accent":{"editor":"enum","options":["amber","teal","indigo"],"default":"amber","tsType":"string"},"still":{"editor":null,"default":"no"},"$preview":{"width":1280,"height":800}}'>
+// Screen grid (132 x 40): header 0 · summary 2-5 · content 7-35 · hints 37 · status 39 · side margins 3
+const COLS = 132, ROWS = 40, LH = 1.3;
+const THEMES = {
+  dark: { bg:'#101013', panel:'#16161b', panelAlt:'#1c1c23', fg:'#d7d7dc', dim:'#9a9aa5', faint:'#777784', border:'#2c2c35', sel:'#23232e', selFg:'#f0f0f5', good:'#84d48f', warn:'#e3b673', bad:'#ef8c7d', info:'#7cc2e8', headerBg:'#0b0b0e', addBg:'#15251a', delBg:'#2b1917' },
+  light: { bg:'#f4f1ea', panel:'#fbf9f4', panelAlt:'#efece4', fg:'#2c2a26', dim:'#625e57', faint:'#77726a', border:'#d3cdbf', sel:'#e8e3d6', selFg:'#1b1a17', good:'#257532', warn:'#8a5510', bad:'#b23f2e', info:'#2f6f9c', headerBg:'#ebe7dd', addBg:'#e1efdc', delBg:'#f7e0da' },
+};
+const ACCENTS = { teal:{dark:'#5fd6bf',light:'#157a6c'}, indigo:{dark:'#93a4ff',light:'#5159d4'}, amber:{dark:'#e6b552',light:'#8f5c0c'} };
+const ACC_ORDER = ['amber','teal','indigo'];
+// harness: name, tier (3 full, 2 tokens, 1 behaviour), sessions, chip colours dark / light, what the store records
+const H = {
+  cla:{n:'Claude Code', t:3, s:98, d:['#f2a57e','#45210f'], l:['#8c3f1c','#f7dccd'], r:'tokens · cache · errors · timing'},
+  cdx:{n:'Codex CLI', t:3, s:47, d:['#8fe0c9','#0f3a31'], l:['#0d6352','#cdeee4'], r:'tokens · cache · errors · timing'},
+  opc:{n:'opencode', t:3, s:18, d:['#9ddf8c','#173a12'], l:['#2d6f20','#d8f0d1'], r:'tokens · cache · errors · timing'},
+  kil:{n:'Kilo Code', t:2, s:0, d:['#b0d98c','#263a14'], l:['#3f6a1c','#e0efd2'], r:'tokens · errors'},
+  qwn:{n:'Qwen Code', t:2, s:0, d:['#c4eaa6','#2a3d1c'], l:['#456b25','#e6f3da'], r:'tokens · errors'},
+  gse:{n:'goose', t:2, s:0, d:['#9fe6c9','#143c30'], l:['#1f6a52','#d6f2e7'], r:'tokens · errors'},
+  fdr:{n:'Factory Droid', t:2, s:0, d:['#93dbc0','#143a2f'], l:['#22684f','#d5efe5'], r:'tokens per session · errors'},
+  cln:{n:'Cline', t:2, s:0, d:['#8fe2b4','#123a26'], l:['#1c6e45','#d3f1e1'], r:'tokens · errors'},
+  cnt:{n:'Continue', t:2, s:0, d:['#d8eea8','#383f1b'], l:['#5a6a1e','#eef4d6'], r:'tokens (CLI only) · no message times'},
+  cur:{n:'Cursor', t:2, s:32, d:['#8cbcf0','#102f4f'], l:['#245f99','#d6e6f7'], r:'tokens (editor only)'},
+  cpv:{n:'Copilot VS Code', t:2, s:0, d:['#d9c8f7','#3a2c57'], l:['#4a2f85','#f0e8fb'], r:'tokens · timing · exit codes'},
+  cpc:{n:'Copilot CLI', t:1, s:0, d:['#c3a8f2','#2c1f47'], l:['#5b3a9e','#e8ddf7'], r:'exit codes · timing'},
+  grk:{n:'Grok Build', t:1, s:0, d:['#d9d9e2','#2f2f38'], l:['#34343c','#e4e4ea'], r:'exit codes · usage file unverified'},
+  vib:{n:'Vibe', t:1, s:0, d:['#f497a6','#47161f'], l:['#9b2c43','#f8d8de'], r:'errors · tool timing'},
+  kir:{n:'Kiro', t:1, s:0, d:['#a9b9f6','#1a2350'], l:['#34479f','#dde2f9'], r:'tool calls · usage unverified'},
+  agy:{n:'Antigravity', t:1, s:0, d:['#f6dca2','#4a3a12'], l:['#6b4c0a','#faefd5'], r:'tool calls · step status'},
+  zed:{n:'Zed', t:1, s:0, d:['#b9cae2','#25303f'], l:['#41536f','#e2e8f0'], r:'tool calls · errors'},
+  dvn:{n:'Devin', t:1, s:0, d:['#93d3f0','#0f3546'], l:['#17637f','#d2ecf6'], r:'tool calls'},
+  aid:{n:'Aider', t:1, s:14, d:['#bde38f','#2b3a12'], l:['#4a6f1a','#e5f1d3'], r:'chat text only'},
+};
+const HO = Object.keys(H);
+const TIER = {3:['●','full','good'], 2:['◐','tokens','warn'], 1:['○','behaviour','dim']};
+const CAT = { T:['◆','tokens','accent'], W:['↻','wandering','info'], S:['§','steering','good'], C:['»','corrections','warn'] };
+const CATS = ['all','T','W','S','C'];
+// tok = weighted thousand tokens in 30 days, min = active minutes; null = the harness does not record it
+const PR = [
+  {id:'billing-api', p:'~/code/billing-api', hs:['cla','cdx'], sess:64, tok:96000, min:2310, ti:['rate limit per API key','retry with backoff','refund webhook','invoice rounding bug','charge idempotency']},
+  {id:'web-dashboard', p:'~/code/web-dashboard', hs:['cla','cur'], sess:51, tok:71000, min:1680, ti:['quota banner copy','chart tooltips','usage page filters','dark mode tokens','export to CSV']},
+  {id:'infra-terraform', p:'~/code/infra-terraform', hs:['cdx'], sess:29, tok:38000, min:1120, ti:['API gateway throttle','rotate db password','staging VPC peering','tag every bucket','alarm thresholds']},
+  {id:'mobile-app', p:'~/code/mobile-app', hs:['cur','cla'], sess:33, tok:29000, min:940, ti:['offline queue','push permissions','locale fallback','login deep link','crash on resume']},
+  {id:'search-indexer', p:'~/code/search-indexer', hs:['opc'], sess:18, tok:17000, min:610, ti:['bulk stream chunks','reindex alias swap','stopword list','shard sizing','retry rejected docs']},
+  {id:'edge-proxy', p:'~/code/edge-proxy', hs:['aid'], sess:14, tok:null, min:null, ti:['limit_req zones','tls renewals','gzip types','upstream health','header casing']},
+  {id:'global', p:'~ your global setup', hs:['cla','cdx'], sess:145, tok:251000, min:6660, ti:['rate limit per API key','API gateway throttle','quota banner copy','offline queue','chart tooltips']},
+];
+// d: [sign, text] diff lines · load: always-loaded tokens the fix adds (+) or removes (-) · kind: pointer rule check config skill habit
+const F = [
+  {id:'reread', pr:'billing-api', c:'T', rule:'re-read', t:'Stop re-reading db/schema.sql', n:23, tok:9100, min:41, kind:'pointer', target:'AGENTS.md', load:27, m:['read 9×','read 7×','read 7×','read 6×','read 5×'],
+    why:'The whole 1,900-line schema is read 5 to 9 times a session, with no change in between.', how:'Tells the agent how to read one table.', d:[[' ','## Where things are'],['+','Table definitions: `db/schema.sql`, one block per table.'],['+','Grep the table name, then read only that block.']]},
+  {id:'pgdown', pr:'billing-api', c:'W', rule:'retry loop', t:'Start Postgres before the integration tests', n:17, tok:5200, min:186, kind:'check', target:'Makefile', load:0, m:['failed 6×','failed 5×','failed 4×','failed 4×','failed 3×'],
+    why:'"connection refused" on :5432, retried 3 to 6 times before the agent starts the database.', how:'Makes the test command start what it needs. Nothing for the agent to remember.', d:[['-','test-int:'],['+','test-int: db-up'],[' ','\tcargo test --test \'*\''],['+',''],['+','db-up:'],['+','\tdocker compose up -d --wait postgres']]},
+  {id:'late', pr:'billing-api', c:'S', rule:'late check', t:'Run rustfmt and clippy on commit', n:29, tok:3900, min:95, kind:'check', target:'.husky/pre-commit', load:0, m:['3 CI rounds','3 CI rounds','2 CI rounds','2 CI rounds','2 CI rounds'],
+    why:'Formatting and clippy errors are found in CI, after the agent said it was done.', how:'The same two commands CI runs, moved to the commit.', d:[[' ','pnpm exec lint-staged'],['+','cargo fmt --all --check'],['+','cargo clippy --all-targets -- -D warnings']]},
+  {id:'k6', pr:'billing-api', c:'T', rule:'big output', t:'Quiet the k6 load test output', n:6, tok:2600, min:4, kind:'rule', target:'AGENTS.md', load:19, m:['14.2k tokens','14.0k tokens','13.8k tokens','13.1k tokens','12.7k tokens'],
+    why:'Each run prints about 14k tokens of progress bars that stay in the context.', how:'One flag drops the progress lines and keeps the summary.', d:[[' ','## Commands'],['+','Load test: `k6 run --quiet load/charges.js`.']]},
+  {id:'sprawl', pr:'billing-api', c:'S', rule:'sprawl', t:'Move the release steps out of CLAUDE.md', n:64, tok:2300, min:0, kind:'pointer', target:'CLAUDE.md', load:-612, m:['used','not used','not used','not used','not used'],
+    why:'58 lines of release steps load in all 64 sessions. 2 sessions released anything.', how:'Moves them to docs/release.md and leaves a pointer that says when to read it.', d:[['-','## Releasing'],['-','1. Check that develop is green …'],['-','   (56 more lines move to docs/release.md)'],['+','Releasing a version: follow `docs/release.md`.']]},
+  {id:'perkey', pr:'billing-api', c:'C', rule:'repeated correction', t:'Key limits per API key, not per IP', n:4, tok:1100, min:22, poss:true, kind:'rule', target:'CODING_STANDARDS.md', load:0, m:['corrected','corrected','corrected','corrected'],
+    why:'You gave this correction in 4 sessions, in similar words. Rules can only match wording, so check it.', how:'Goes in the review standards: no check can see it, and it costs nothing until review.', d:[[' ','## API'],['+','Key every limit and quota on the API key.'],['+','Large customers share one IP address.']]},
+  {id:'chart', pr:'web-dashboard', c:'W', rule:'long search', t:'Point to the chart code', n:19, tok:6800, min:88, kind:'pointer', target:'AGENTS.md', load:24, m:['31 calls','26 calls','24 calls','22 calls','19 calls'],
+    why:'A median of 22 search calls before the first edit, and the same folder every time.', how:'Names the folder the sessions ended up in.', d:[[' ','## Where things are'],['+','Charts and their tooltips: `packages/viz/src/marks/`,'],['+','not `src/components/`.']]},
+  {id:'marathon', pr:'web-dashboard', c:'T', rule:'marathon', t:'Start a new session when a feature ships', n:8, tok:5900, min:0, kind:'habit', target:null, load:0, m:['212k context','198k context','187k context','176k context','171k context'],
+    why:'8 sessions carried 170k+ tokens of finished work into an unrelated task.', how:'Run /clear once the first task is committed. There is no file to change.', d:[]},
+  {id:'dup', pr:'web-dashboard', c:'S', rule:'duplicate', t:'Keep one copy of the shared rules', n:51, tok:1400, min:0, kind:'pointer', target:'CLAUDE.md', load:-430, m:['loaded twice','loaded twice','loaded twice','loaded twice','loaded twice'],
+    why:'38 lines are the same in CLAUDE.md and AGENTS.md, and 5 of them have drifted apart.', how:'AGENTS.md becomes the single source. CLAUDE.md imports it.', d:[['-','## Commands'],['-','   (38 lines already in AGENTS.md)'],['+','@AGENTS.md']]},
+  {id:'vitest', pr:'web-dashboard', c:'W', rule:'slow command', t:'Test one file, not the whole suite', n:14, tok:900, min:122, kind:'rule', target:'AGENTS.md', load:26, m:['ran 6×','ran 5×','ran 4×','ran 4×','ran 3×'],
+    why:'The 96-second full suite runs after every small edit.', how:'Gives the one-file command. CI still runs everything.', d:[[' ','## Commands'],['+','Test a change: `pnpm vitest run <path>`.'],['+','CI runs the full suite.']]},
+  {id:'switch', pr:'infra-terraform', c:'T', rule:'cache break', t:'Pick the model before the first prompt', n:7, tok:3100, min:0, kind:'habit', target:null, load:0, m:['2 switches','2 switches','1 switch','1 switch','1 switch'],
+    why:'Changing model mid-session writes the whole context to the cache again.', how:'Choose the model at the start, or start a new session to change it.', d:[]},
+  {id:'login', pr:'infra-terraform', c:'W', rule:'retry loop', t:'Check the cloud login before terraform plan', n:9, tok:1200, min:64, kind:'check', target:'scripts/plan.sh', load:0, m:['failed 5×','failed 4×','failed 4×','failed 3×','failed 3×'],
+    why:'An expired login fails with a long provider trace, and the agent debugs the wrong thing.', how:'Fails at once with the real reason.', d:[[' ','set -euo pipefail'],['+','aws sts get-caller-identity >/dev/null ||'],['+','  { echo "Login expired: run aws sso login"; exit 1; }'],[' ','terraform plan "$@"']]},
+  {id:'stale', pr:'infra-terraform', c:'S', rule:'stale line', t:'Fix two paths that no longer exist', n:11, tok:640, min:18, kind:'rule', target:'AGENTS.md', load:0, m:['2 dead reads','2 dead reads','1 dead read','1 dead read','1 dead read'],
+    why:'modules/gateway was renamed, but AGENTS.md still sends agents there.', how:'Updates the two lines to the current folder.', d:[['-','Gateway: `modules/gateway/`'],['+','Gateway: `modules/api_gateway/`'],['-','Stages: `modules/gateway/stages.tf`'],['+','Stages: `modules/api_gateway/stage.tf`']]},
+  {id:'strings', pr:'mobile-app', c:'T', rule:'whole read', t:'Grep the strings file instead of reading it', n:12, tok:3600, min:9, kind:'rule', target:'AGENTS.md', load:21, m:['6,200 lines','6,200 lines','6,200 lines','6,180 lines','6,180 lines'],
+    why:'A 6,200-line strings file is read whole to find one key.', how:'Tells the agent to look up the key.', d:[[' ','## Where things are'],['+','UI text: grep the key in `Localizable.strings`.']]},
+  {id:'guard', pr:'mobile-app', c:'S', rule:'no guardrail', t:'Add a lint and type check on commit', n:33, tok:1300, min:47, kind:'check', target:'.husky/pre-commit', load:0, m:['type error','lint error','type error','lint error','lint error'],
+    why:'The repo has lint and type scripts, but no hook or CI job runs them.', how:'Wires up the scripts that already exist.', d:[['+','pnpm lint'],['+','pnpm typecheck']]},
+  {id:'revert', pr:'search-indexer', c:'W', rule:'edit and revert', t:'Point to the bulk writer rules first', n:5, tok:1500, min:39, kind:'pointer', target:'AGENTS.md', load:23, m:['4 reverts','3 reverts','3 reverts','3 reverts','3 reverts'],
+    why:'bulk.go is edited and undone 3+ times, until someone opens docs/bulk-rules.md.', how:'Puts the existing doc in front of the edit.', d:[[' ','## Where things are'],['+','Before editing `indexer/bulk.go`: `docs/bulk-rules.md`.']]},
+  {id:'nginx', pr:'edge-proxy', c:'W', rule:'retry loop', t:'Test the nginx config with the right prefix', n:4, tok:null, min:null, kind:'rule', target:'CONVENTIONS.md', load:22, m:['failed 4×','failed 3×','failed 3×','failed 3×'],
+    why:'nginx -t fails on a missing include until the prefix is given. Aider records no tokens or times.', how:'Gives the command that works.', d:[[' ','## Commands'],['+','Check config: `nginx -t -p . -c conf/nginx.conf`.']]},
+  {id:'mcp', pr:'global', c:'T', rule:'unused MCP', t:'Turn off 3 MCP servers nobody calls', n:98, tok:8200, min:0, kind:'config', target:'~/.claude.json', load:-5400, m:['0 calls','0 calls','0 calls','0 calls','0 calls'],
+    why:'figma, sentry and linear load their tools in 98 sessions. None was called in 30 days.', how:'Removes them globally. Add one back in the project that needs it.', d:[['-','"figma":  { "command": "npx", … },'],['-','"sentry": { "command": "npx", … },'],['-','"linear": { "command": "npx", … },'],[' ','"aigrep": { "command": "npx", … }']]},
+  {id:'skills', pr:'global', c:'T', rule:'unused skill', t:'Make 11 unused skills manual only', n:98, tok:1900, min:0, kind:'config', target:'~/.claude/skills/*/SKILL.md', load:-890, m:['not used','not used','not used','not used','not used'],
+    why:'11 skill descriptions load in every session and none was used in 30 days.', how:'You can still type their names. Their descriptions stop loading.', d:[[' ','name: changelog-writer'],['+','disable-model-invocation: true'],[' ','   (the same line in 10 more skills)']]},
+  {id:'paste', pr:'global', c:'C', rule:'repeated context', t:'Turn the pasted API guide into a skill', n:9, tok:1600, min:26, kind:'skill', target:'~/.claude/skills/api-style/SKILL.md', load:34, m:['pasted','pasted','pasted','pasted','pasted'],
+    why:'The same 40-line API style guide was pasted into 9 sessions in 4 projects.', how:'Loads one line until an agent designs an endpoint.', d:[['+','name: api-style'],['+','description: API style guide. Use when adding or'],['+','  changing an HTTP endpoint.'],['+','   (the 40 lines you paste)']]},
+];
+const RETRO = {id:'noop', pr:'billing-api', c:'S', rule:'no-op', retro:true, t:'Cut 6 lines that change nothing', n:64, tok:480, min:0, kind:'rule', target:'CLAUDE.md', load:-96, m:['loaded','loaded','loaded','loaded','loaded'],
+    why:'The retro judged that the model already does what these 6 lines ask for.', how:'Deletes them. Undo with u if behaviour changes.', d:[['-','Write clean, maintainable code.'],['-','Always think before you edit.'],['-','   (4 more lines)']]};
+// tape: one letter per slice of the session. s search, r read, e edit, x failed, t test, i idle
+const SS = [
+  {d:'Dec 21', h:'cla', p:'billing-api', t:'rate limit per API key', turns:184, tok:7400, w:.46, tape:'ssrrrssrrresxxxxxettrrrreexxxxttrrrrsseettiiirrrreett', f:['reread','pgdown','late']},
+  {d:'Dec 19', h:'cla', p:'web-dashboard', t:'usage page filters', turns:203, tok:6900, w:.41, tape:'ssssrsssrsssrreettttteettttteeiiiirrsssreettttteetttt', f:['marathon','vitest','chart']},
+  {d:'Dec 17', h:'cdx', p:'infra-terraform', t:'rotate db password', turns:96, tok:3800, w:.38, tape:'rrsxxxxxssrrxxxxserreetttiiiiirreett', f:['login','switch']},
+  {d:'Dec 16', h:'cla', p:'billing-api', t:'retry with backoff', turns:121, tok:4600, w:.35, tape:'ssrrrrsrrreettxxxxrreexxxetttrrrreett', f:['pgdown','reread','k6']},
+  {d:'Dec 14', h:'cur', p:'web-dashboard', t:'quota banner copy', turns:58, tok:1900, w:.34, tape:'sssssssrsssssrsssreett', f:['chart']},
+  {d:'Dec 12', h:'cla', p:'mobile-app', t:'locale fallback', turns:77, tok:2700, w:.29, tape:'srrrrrrreetxxeettrrreet', f:['strings','guard']},
+  {d:'Dec 10', h:'opc', p:'search-indexer', t:'bulk stream chunks', turns:88, tok:2200, w:.27, tape:'srreexeexeexeessrreettttt', f:['revert']},
+  {d:'Dec 08', h:'cdx', p:'billing-api', t:'invoice rounding bug', turns:64, tok:2100, w:.24, tape:'srrrreettxxxeettrreett', f:['pgdown','late']},
+];
+const TAPE = {s:['search','info'], r:['read','dim'], e:['edit','good'], x:['failed','bad'], t:['test','accent'], i:['idle','border']};
+// applied fixes: rate per session before / after, sessions seen since
+const PF = [
+  {t:'Point to the migration folder', pr:'billing-api', rule:'long search', on:'Nov 28', b:18.4, a:5.1, u:'calls', n:31, s:[17,20,19,18,18,19,7,5,4,6,5,4]},
+  {t:'Print only failing tests', pr:'search-indexer', rule:'big output', on:'Dec 02', b:9.8, a:2.2, u:'k tokens', n:12, s:[10,9,11,10,9,10,3,2,2,2,2,2]},
+  {t:'Ask for the login check', pr:'infra-terraform', rule:'retry loop', on:'Dec 05', b:3.9, a:3.7, u:'fails', n:14, s:[4,4,3,4,4,4,4,3,4,4,4,3]},
+  {t:'Point to the theme tokens', pr:'web-dashboard', rule:'re-read', on:'Dec 20', b:6.2, a:null, u:'reads', n:3, s:[6,7,6,6,6,6]},
+];
+const SCREENS = [['fixes','1 · Fixes'],['finding','Finding and its fix'],['spend','2 · Spend'],['sessions','3 · Sessions'],['proof','4 · Before and after'],['sources','Sources and tiers'],['settings','Settings'],['splash','First scan'],['apply','Apply a fix'],['retro','LLM retro'],['report','Export a report'],['help','Help'],['light','Light theme']];
+
+class Component extends DCLogic {
+  constructor(props){
+    super(props);
+    this.still = props.still === 'yes';
+    this.fs = 15; this.cw = 9; this.ch = 19.5; this.click = []; this.tick = 0;
+    this.state = Object.assign({ theme:props.theme==='light'?'light':'dark', accent:ACCENTS[props.accent]?props.accent:'amber', view:'fixes', prev:'fixes', pane:'fixes', pi:0, fi:0, cat:'all', sort:'impact', usd:true,
+      si:0, pfi:0, hi:0, seti:0, modal:null, toast:null, applied:{}, ignored:{}, retro:'none', run:0, exp:0, scan:62, exited:false, cfg:{win:0, min:1, pay:0, run:0, start:0, prices:0} }, this.stateFor(props.screen||'fixes'));
+  }
+  stateFor(id){
+    const b = {view:'fixes', prev:'fixes', pane:'fixes', modal:null, toast:null, exited:false, pi:0, fi:0, cat:'all', sort:'impact'};
+    const o = { fixes:{}, finding:{view:'finding'}, spend:{view:'spend'}, sessions:{view:'sessions', si:0}, proof:{view:'proof', pfi:0}, sources:{view:'sources', hi:0}, settings:{view:'settings', seti:0}, splash:{view:'splash', scan:this.still?62:0},
+      apply:{view:'finding', modal:'apply'}, retro:{modal:'retro'}, report:{modal:'report'}, help:{modal:'help'}, light:{theme:'light'} }[id] || {};
+    return Object.assign(b, o);
+  }
+  jump(id){ this.setState(this.stateFor(id)); if(id==='splash') this.scan(); }
+  scan(){ clearInterval(this._scan); if(this.still) return; this._scan = setInterval(()=>{ const n = this.state.scan+3; if(this.state.view!=='splash') return clearInterval(this._scan); if(n>=100){ clearInterval(this._scan); return this.setState({view:'fixes', scan:100}); } this.setState({scan:n}); }, 110); }
+  componentDidUpdate(prev){ if(prev && prev.screen!==this.props.screen && this.props.screen) this.jump(this.props.screen); }
+  componentDidMount(){
+    this._rsz = () => { this.fit(); this.forceUpdate(); }; this._key = e => this.onKey(e); this._down = e => this.onDown(e); this._move = e => this.onMove(e);
+    window.addEventListener('resize', this._rsz);
+    const attach = n => { const el = document.querySelector('[data-opt-root]'); if(!el){ if(n<20) this._att = setTimeout(()=>attach(n+1),50); return; }
+      this.root = el; el.addEventListener('keydown', this._key); el.addEventListener('mousedown', this._down); el.addEventListener('mousemove', this._move); if(!this.still) try{ el.focus({preventScroll:true}); }catch(e){} };
+    attach(0); this.fit();
+    if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>{ this.fit(); this.forceUpdate(); });
+    if(this.state.view==='splash') this.scan();
+    this.forceUpdate();
+  }
+  componentWillUnmount(){ window.removeEventListener('resize', this._rsz); if(this.root){ this.root.removeEventListener('keydown', this._key); this.root.removeEventListener('mousedown', this._down); this.root.removeEventListener('mousemove', this._move); }
+    clearInterval(this._scan); clearInterval(this._run); clearTimeout(this._tt); clearTimeout(this._att); }
+  fit(){ const W = (window.innerWidth||1280)-40, V = (window.innerHeight||800)-32; const fs = Math.max(6, Math.floor(Math.min(W/(COLS*.6018), V/(ROWS*LH))*100)/100); this.fs = fs; this.ch = fs*LH; this.cw = fs*.6;
+    try{ const c = (this._cv = this._cv||document.createElement('canvas')).getContext('2d'); c.font = fs+'px "JetBrains Mono", monospace'; this.cw = c.measureText('M').width||this.cw; }catch(e){} }
+
+  // ---- buffer
+  C(k){ if(k&&k[0]==='#') return k; if(k==='accent') return ACCENTS[this.state.accent][this.state.theme]; return THEMES[this.state.theme][k]||THEMES[this.state.theme].fg; }
+  put(x,y,ch,fg,bg,b){ if(x<0||x>=COLS||y<0||y>=ROWS) return; const c = this.buf[y][x]; c.ch = ch; c.fg = this.C(fg||'fg'); if(bg) c.bg = this.C(bg); c.b = !!b; }
+  text(x,y,s,fg,bg,b){ const a = Array.from(String(s)); a.forEach((c,i)=>this.put(x+i,y,c,fg,bg,b)); return a.length; }
+  rt(xr,y,s,fg,bg,b){ const n = Array.from(String(s)).length; this.text(xr-n+1,y,s,fg,bg,b); return n; }
+  fill(x,y,w,h,bg){ for(let j=0;j<h;j++) for(let i=0;i<w;i++){ const c = this.buf[y+j]&&this.buf[y+j][x+i]; if(c){ c.ch=' '; c.bg=this.C(bg); } } }
+  clip(s,w){ const a = Array.from(String(s)); return a.length>w ? a.slice(0,Math.max(0,w-1)).join('')+'…' : String(s); }
+  wrap(s,w){ const o = []; let l = ''; String(s).split(' ').forEach(p=>{ if(l && (l+' '+p).length>w){ o.push(l); l = p; } else l = l ? l+' '+p : p; }); if(l) o.push(l); return o; }
+  box(x,y,w,h,t,on){ const f = on?'accent':'border'; for(let i=1;i<w-1;i++){ this.put(x+i,y,'─',f); this.put(x+i,y+h-1,'─',f); } for(let j=1;j<h-1;j++){ this.put(x,y+j,'│',f); this.put(x+w-1,y+j,'│',f); }
+    this.put(x,y,'╭',f); this.put(x+w-1,y,'╮',f); this.put(x,y+h-1,'╰',f); this.put(x+w-1,y+h-1,'╯',f); if(t){ const s = this.clip(t,w-8); this.put(x+2,y,'┤',f); const n = this.text(x+3,y,' '+s+' ',on?'accent':'fg',null,true); this.put(x+3+n,y,'├',f); } }
+  bar(x,y,v,w,col,bg){ const f = Math.max(v>0?1:0,Math.min(w,Math.round(v*w))); this.text(x,y,'━'.repeat(f),col||'accent',bg,true); this.text(x+f,y,'─'.repeat(w-f),'border',bg); }
+  chip(x,y,h){ const c = this.state.theme==='dark'?H[h].d:H[h].l; this.text(x,y,' '+h+' ',c[0],c[1],true); return 5; }
+  reg(x,y,w,h,fn){ this.click.push({x,y,w,h,fn}); }
+  selRow(x,y,w,on,active){ if(!on) return; this.fill(x,y,w,1,'sel'); this.put(x,y,'▌',active===false?'faint':'accent','sel'); }
+
+  // ---- data
+  tk(k){ return k==null?'—':k>=1000?(k/1000).toFixed(k>=10000?0:1)+'M':Math.round(k)+'k'; }
+  tm(m){ return m==null?'—':m>=60?Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m':m+'m'; }
+  usd(k){ return k==null?'—':'$'+(k*3/1000).toFixed(k*3/1000>=10?0:2); }
+  all(){ return this.state.retro==='done'?F.concat([RETRO]):F; }
+  P(){ return PR[this.state.pi]; }
+  share(f){ const p = PR.find(p=>p.id===f.pr); return {k:f.tok==null||!p.tok?null:f.tok/p.tok, m:f.min==null||!p.min?null:f.min/p.min}; }
+  imp(f){ const s = this.share(f), v = Math.max(s.k||0,s.m||0); if(s.k==null&&s.m==null) return {v:0,l:'n/a',c:'faint'}; return v>=.05?{v,l:'high',c:'bad'}:v>=.025?{v,l:'med',c:'warn'}:{v,l:'low',c:'dim'}; }
+  open(pid){ return this.all().filter(f=>f.pr===pid && !this.state.applied[f.id] && !this.state.ignored[f.id]); }
+  list(){ const st = this.state; let L = this.all().filter(f=>f.pr===this.P().id && !st.ignored[f.id] && (st.cat==='all'||f.c===st.cat));
+    const key = {impact:f=>this.imp(f).v, tokens:f=>f.tok||0, time:f=>f.min||0, sessions:f=>f.n}[st.sort]; return L.sort((a,b)=>(st.applied[a.id]?1:0)-(st.applied[b.id]?1:0)||key(b)-key(a)); }
+  cur(){ const L = this.list(); return L[Math.min(this.state.fi,L.length-1)]; }
+  sum(L,k){ return L.reduce((a,f)=>a+(f[k]||0),0); }
+  toast(s,c){ clearTimeout(this._tt); this.setState({toast:{s,c:c||'good'}}); if(!this.still) this._tt = setTimeout(()=>this.setState({toast:null}),2600); }
+
+  // ---- compose
+  compose(){
+    this.buf = Array.from({length:ROWS},()=>Array.from({length:COLS},()=>({ch:' ',fg:this.C('fg'),bg:this.C('bg'),b:false}))); this.click = [];
+    const v = this.state.view;
+    if(this.state.exited){ this.text(3,2,'$','accent'); this.text(5,2,'aioptim','fg'); this.text(3,3,'Click or press any key to open it again.','dim'); return; }
+    if(v==='splash') this.vSplash(); else { this.header(); this['v'+v[0].toUpperCase()+v.slice(1)](); this.hints(); this.status(); }
+    if(this.state.toast) this.drawToast(); if(this.state.modal) this.drawModal();
+  }
+  header(){
+    const st = this.state, hb = 'headerBg'; this.fill(0,0,COLS,1,hb);
+    this.text(3,0,'▁▃▆',"accent",hb,true); this.text(7,0,'aioptim','accent',hb,true); this.text(15,0,'›','faint',hb); this.text(17,0,'0.1.0','dim',hb); this.text(24,0,'209 sessions · 6 projects · last 30 days','dim',hb);
+    const tabs = [['fixes','1 Fixes'],['spend','2 Spend'],['sessions','3 Sessions'],['proof','4 Before/after']]; let x = 68;
+    tabs.forEach(([k,l])=>{ const on = st.view===k||(st.view==='finding'&&k==='fixes'); const n = this.text(x,0,' '+l+' ',on?'accent':'dim',on?'sel':hb,on); this.reg(x,0,n,1,()=>this.go(k)); x += n+1; });
+    const a = '◆ '+st.accent, xa = COLS-3-a.length; this.text(xa,0,'◆','accent',hb); this.text(xa+2,0,st.accent,'dim',hb); this.reg(xa,0,a.length,1,()=>this.press('A'));
+  }
+  hints(){
+    const v = this.state.view, m = this.state.modal, y = 37; let L;
+    const f = this.cur();
+    if(m) L = {apply:[['enter','apply'],['c','copy'],['esc','cancel']], retro:[['←→','runner'],['enter','run'],['esc','cancel']], report:[['↑↓','format'],['enter','write'],['esc','cancel']], jump:[['↑↓','pick'],['enter','open'],['esc','close']]}[m]||[['esc','close']];
+    else L = { fixes:[['↑↓','move'],['tab','projects'],['enter','open'],['a','apply'],['c','copy'],['f','filter'],['o','sort'],['r','retro']], finding:[['a',f&&f.kind==='habit'?'mark done':'apply'],['c','copy'],['i','ignore'],['n/N','next / previous'],['esc','back']],
+      spend:[['$','dollars '+(this.state.usd?'on':'off')],['1–4','view'],['x','report']], sessions:[['↑↓','move'],['enter','open its top fix'],['1–4','view']], proof:[['↑↓','move'],['u','undo the fix'],['1–4','view']], sources:[['↑↓','move'],['esc','back']], settings:[['↑↓','move'],['←→','change'],['esc','back']] }[v]||[];
+    let x = 3; const K = {'enter':'Enter','esc':'Escape','tab':'Tab','n/N':'n'};
+    L.forEach(([k,d],i)=>{ if(i){ this.text(x,y,' · ','faint'); x += 3; } const x0 = x; x += this.text(x,y,k,'accent',null,true)+1; x += this.text(x,y,d,'dim'); if(!/[↑←–]/.test(k)) this.reg(x0,y,x-x0,1,()=>this.press(K[k]||k)); });
+    if(!m){ let r = COLS-3; [['?','help'],['s','settings'],['S','sources'],['`','screens']].forEach(([k,d])=>{ const n = d.length+2; r -= n; this.text(r,y,k,'accent',null,true); this.text(r+2,y,d,'dim'); this.reg(r,y,n,1,()=>this.press(k)); r -= 2; }); }
+  }
+  status(){
+    this.fill(0,39,COLS,1,'panel'); const O = this.all().filter(f=>!this.state.applied[f.id]&&!this.state.ignored[f.id]); let x = 3; const it = (g,n,l)=>{ x += this.text(x,39,g+' ','accent','panel'); x += this.text(x,39,n,'fg','panel',true)+1; x += this.text(x,39,l,'dim','panel')+3; };
+    it('▲',String(O.length),'open findings'); it('✓',String(PF.length+Object.keys(this.state.applied).length),'fixes applied'); it('◉','5/19','harnesses found');
+    this.rt(COLS-4,39,'secrets hidden · offline · session stores are never changed','dim','panel');
+  }
+  // the summary strip shared by the main views
+  strip(){
+    const O = this.all().filter(f=>!this.state.applied[f.id]&&!this.state.ignored[f.id]); const T = PR[6].tok, k = this.sum(O,'tok'), m = this.sum(O,'min');
+    this.fill(3,2,COLS-6,3,'panel'); this.put(3,3,'▍','accent','panel');
+    let x = 6; x += this.text(x,3,'Up to '+Math.round(k/T*100)+'% fewer tokens','fg','panel',true); x += this.text(x,3,' and ','dim','panel'); x += this.text(x,3,this.tm(m)+' less waiting','fg','panel',true); x += this.text(x,3,' in 30 days, if you apply every fix','dim','panel');
+    this.rt(COLS-7,3,this.state.usd?'about '+this.usd(k)+' at API prices':'dollars hidden · $ shows them','dim','panel');
+  }
+  vFixes(){
+    const st = this.state; this.strip(); const y = 6, LW = 42, RX = 46, RW = COLS-3-RX, L = this.list(), P = this.P();
+    // projects
+    this.box(3,y,LW,30,'Projects',st.pane==='projects'); this.text(6,y+1,'project','faint'); this.rt(3+LW-17,y+1,'fixes','faint'); this.rt(3+LW-4,y+1,'could save','faint');
+    PR.forEach((p,i)=>{ const yy = y+3+i*3+(i===6?2:0), on = i===st.pi, bg = on?'sel':'bg', O = this.open(p.id), k = this.sum(O,'tok'); if(i===6) this.text(6,yy-1,'Applies to every project','faint');
+      if(on){ this.fill(4,yy,LW-2,2,'sel'); this.put(4,yy,'▌',st.pane==='projects'?'accent':'faint','sel'); this.put(4,yy+1,'▌',st.pane==='projects'?'accent':'faint','sel'); }
+      this.text(6,yy,p.id==='global'?'Global setup':p.id,on?'selFg':'fg',bg,on); this.rt(3+LW-17,yy,String(O.length),'dim',bg); this.rt(3+LW-4,yy,p.tok==null?'no tokens':Math.round(k/p.tok*100)+'%',p.tok==null?'faint':'fg',bg,p.tok!=null);
+      let cx = 6; p.hs.forEach(h=>{ cx += this.chip(cx,yy+1,h)+1; }); this.text(cx,yy+1,p.sess+' sessions','dim',bg);
+      this.reg(4,yy,LW-2,2,()=>this.setState({pi:i,fi:0,pane:'projects'})); });
+    // fixes
+    this.box(RX,y,RW,19,'Fixes for '+(P.id==='global'?'your global setup':P.id),st.pane==='fixes');
+    let cx = RX+3; CATS.forEach(c=>{ const on = st.cat===c, l = c==='all'?'all':CAT[c][0]+' '+CAT[c][1]; const n = this.text(cx,y+1,' '+l+' ',on?'accent':'dim',on?'sel':null,on); this.reg(cx,y+1,n,1,()=>this.setState({cat:c,fi:0})); cx += n+1; });
+    this.rt(COLS-7,y+1,'sorted by '+st.sort,'dim'); this.reg(COLS-24,y+1,18,1,()=>this.press('o'));
+    const c3 = COLS-7, c2 = c3-9, c1 = c2-9; this.fill(RX+1,y+2,RW-2,1,'panelAlt'); this.text(RX+3,y+2,'impact','dim','panelAlt'); this.text(RX+11,y+2,'what to change','dim','panelAlt'); this.rt(c1,y+2,'sessions','dim','panelAlt'); this.rt(c2,y+2,'tokens','dim','panelAlt'); this.rt(c3,y+2,'time','dim','panelAlt');
+    if(!L.length) this.text(RX+3,y+4,st.cat==='all'?'Nothing left to fix here.':'No '+CAT[st.cat][1]+' findings here. Press f for the next filter.','dim');
+    L.forEach((f,i)=>{ const yy = y+3+i*2, on = i===Math.min(st.fi,L.length-1), bg = on?'sel':'bg', im = this.imp(f), s = this.share(f), ap = st.applied[f.id];
+      if(on){ this.fill(RX+1,yy,RW-2,2,'sel'); [0,1].forEach(j=>this.put(RX+1,yy+j,'▌',st.pane==='fixes'?'accent':'faint','sel')); }
+      this.text(RX+3,yy,ap?'✓ done':(im.l==='high'?'▲ ':im.l==='med'?'■ ':im.l==='low'?'▪ ':'· ')+im.l,ap?'good':im.c,bg,!ap&&im.l==='high');
+      this.text(RX+11,yy,this.clip(f.t,c1-5-RX-11),ap?'dim':on?'selFg':'fg',bg,on);
+      const ct = CAT[f.c]; let n = this.text(RX+11,yy+1,ct[0]+' '+f.rule,ct[2],bg); n += this.text(RX+11+n,yy+1,' · '+(f.target?f.kind+' in '+f.target:'a habit, no file'),'dim',bg); if(f.poss&&st.retro!=='done') this.text(RX+11+n,yy+1,' · possible','warn',bg); if(f.retro||(f.poss&&st.retro==='done')) this.text(RX+11+n,yy+1,f.retro?' · from the retro':' · confirmed by the retro','info',bg);
+      this.rt(c1,yy,String(f.n),'dim',bg); this.rt(c2,yy,s.k==null?'—':f.tok?'−'+(s.k*100).toFixed(1)+'%':'·','fg',bg); this.rt(c3,yy,f.min==null?'—':f.min?'−'+this.tm(f.min):'·','fg',bg);
+      this.reg(RX+1,yy,RW-2,2,()=> on&&st.pane==='fixes'?this.setState({view:'finding'}):this.setState({fi:i,pane:'fixes'})); });
+    // preview
+    const f = this.cur(), py = y+19; this.box(RX,py,RW,11,f?'Why, and the fix':'Why, and the fix'); if(!f) return; let yy = py+1; this.wrap(f.why,RW-6).forEach(l=>this.text(RX+3,yy++,l,'fg')); yy++;
+    if(f.d.length) f.d.slice(0,5).forEach(l=>{ if(yy<py+9) this.dline(RX+3,yy++,RW-6,l); }); else this.wrap(f.how,RW-6).forEach(l=>this.text(RX+3,yy++,l,'dim'));
+    this.text(RX+3,py+9,'enter','accent',null,true); this.text(RX+9,py+9,'shows the sessions behind it and how the saving is worked out','dim'); this.reg(RX+1,py+1,RW-2,9,()=>this.setState({view:'finding'}));
+  }
+  dline(x,y,w,l){ const [s,t] = l, bg = s==='+'?'addBg':s==='-'?'delBg':null, fg = s==='+'?'good':s==='-'?'bad':'dim'; if(bg) this.fill(x,y,w,1,bg); this.text(x+1,y,s==='-'?'−':s,fg,bg,true); this.text(x+3,y,this.clip(t.replace(/\t/g,'  '),w-4),s===' '?'dim':'fg',bg); }
+  vFinding(){
+    const f = this.cur(), st = this.state; if(!f){ this.text(6,4,'Nothing selected.','dim'); return; } const P = this.P(), im = this.imp(f), ct = CAT[f.c], s = this.share(f), LW = 56, RX = 61, RW = COLS-3-RX;
+    this.fill(3,2,COLS-6,4,'panel'); this.put(3,3,'▍','accent','panel'); this.text(6,3,f.t,'fg','panel',true);
+    let x = 6; x += this.text(x,4,ct[0]+' '+f.rule,ct[2],'panel'); x += this.text(x,4,' · '+(P.id==='global'?'global setup':P.id)+' · seen in '+f.n+' of '+P.sess+' sessions','dim','panel'); if(f.poss&&st.retro!=='done') this.text(x,4,' · possible','warn','panel');
+    this.rt(COLS-7,3,st.applied[f.id]?'✓ applied':im.l==='n/a'?'impact unknown':im.l+' impact',st.applied[f.id]?'good':im.c,'panel',true); this.rt(COLS-7,4,(f.tok==null?'no token data':this.tk(f.tok)+' tokens')+(f.min?' · '+this.tm(f.min):'')+' in 30 days','dim','panel');
+    // evidence
+    this.box(3,7,LW,17,'Evidence'); let y = 9; this.wrap(f.why,LW-6).forEach(l=>this.text(6,y++,l,'fg')); y++; const days = ['Dec 21','Dec 18','Dec 16','Dec 11','Dec 04'];
+    f.m.forEach((m,i)=>{ this.text(6,y,days[i],'dim'); this.chip(14,y,P.hs[f.id==='mcp'||f.id==='skills'?0:i%P.hs.length]); this.text(21,y,this.clip(P.ti[i],22),'fg'); this.rt(3+LW-4,y,m,'warn'); y++; });
+    if(f.n>f.m.length) this.text(6,y+1,'and '+(f.n-f.m.length)+' more sessions','dim');
+    // estimate
+    this.box(3,25,LW,11,'How the saving is worked out'); y = 27; const row = (l,v,b)=>{ this.text(6,y,l,b?'fg':'dim',null,b); this.rt(3+LW-4,y,v,b?'fg':'dim',null,b); y++; };
+    if(f.tok==null){ this.wrap('This harness records no token counts or times, so there is no estimate. The finding is ranked by how often it happens.',LW-6).forEach(l=>this.text(6,y++,l,'dim')); }
+    else { row('Tokens avoided, weighted by price',this.tk(f.tok)); row('Share of this project\'s tokens',(s.k*100).toFixed(1)+'%'); row('Active time avoided',f.min?this.tm(f.min):'none'); row('Always-loaded cost of the fix',f.load===0?'none':(f.load>0?'+':'−')+Math.abs(f.load)+' tokens a session'); y++; if(st.usd) row('At API prices','about '+this.usd(f.tok),true); else this.text(6,y,'Dollars hidden','dim'); this.text(6,y+1,'An estimate. Before/after measures the real effect.','dim'); }
+    // fix
+    this.box(RX,7,RW,29,f.kind==='habit'?'The fix · a habit':'The fix · '+f.target,true); y = 9; this.wrap(f.how,RW-6).forEach(l=>this.text(RX+3,y++,l,'fg')); y++;
+    if(f.d.length){ f.d.forEach(l=>this.dline(RX+3,y++,RW-6,l)); y++; const why = {pointer:'A pointer, not the content: the agent reads it only when needed.', rule:'One line that says what to do. No check could catch this.', check:'A check instead of a rule: it costs no tokens and cannot be ignored.', config:'Changes a harness setting, not your project.', skill:'A skill: only its description is always loaded.'}[f.kind]; this.wrap(why,RW-6).forEach(l=>this.text(RX+3,y++,l,'dim')); if(/^~/.test(f.target||'')){ y++; this.text(RX+3,y++,'This file is global: it affects every project.','warn'); } }
+    const by = 33; let bx = RX+3; const btn = (k,l,p)=>{ const n = this.text(bx,by,' '+l+' ',p?'bg':'fg',p?'accent':'panelAlt',p); this.reg(bx,by,n,1,()=>this.press(k)); bx += n+2; };
+    if(st.applied[f.id]) btn('u','u undo'); else { btn('a',f.kind==='habit'?'a mark as done':'a apply…',true); btn('c','c copy'); btn('i','i ignore'); }
+  }
+  vSpend(){
+    this.strip(); const D = [5,7,9,11,8,3,2,9,12,10,13,9,4,3,11,12,14,10,9,3,2,12,13,11,15,12,5,4,10,8], S = D.reduce((a,b)=>a+b,0), T = PR[6].tok, mx = Math.max(...D);
+    this.box(3,6,COLS-6,14,'Weighted tokens a day'); D.forEach((v,i)=>{ const x = 13+i*3, h = v/mx*9; for(let j=0;j<9;j++){ const r = h-j; if(r>0) this.text(x,17-j,(r>=1?'█':'▁▂▃▄▅▆▇'[Math.max(0,Math.floor(r*7))]).repeat(2),'accent'); } if(i%7===0) this.text(x-1,18,['Nov 24','Dec 01','Dec 08','Dec 15','Dec 22'][i/7],'dim'); });
+    this.rt(10,9,this.tk(mx/S*T),'dim'); this.rt(10,17,'0','dim'); this.text(108,10,this.tk(T),'fg',null,true); this.text(108,11,'in 30 days','dim'); this.text(108,13,this.tk(T/30),'fg',null,true); this.text(108,14,'a day on average','dim');
+    const bx = (x,w,t,rows)=>{ this.box(x,21,w,15,t); rows.forEach(([l,k,h],i)=>{ const y = 23+i*2; if(h) this.chip(x+3,y,h); this.text(x+(h?9:3),y,this.clip(l,18),'fg'); if(k==null){ this.text(x+24,y,'no token data','faint'); return; } this.bar(x+23,y,k/T,w-39,'accent'); this.rt(x+w-10,y,this.tk(k),'fg'); this.rt(x+w-4,y,Math.round(k/T*100)+'%','dim'); }); };
+    bx(3,62,'By project',PR.slice(0,6).map(p=>[p.id,p.tok]));
+    this.box(67,21,62,15,'By harness'); [['cla',151000],['cdx',61000],['cur',22000],['opc',17000],['aid',null]].forEach(([h,k],i)=>{ const y = 23+i*2; this.chip(70,y,h); this.text(76,y,H[h].n,'fg'); if(k==null){ this.text(90,y,'no token data','faint'); return; } this.bar(90,y,k/T,18,'accent'); this.rt(115,y,this.tk(k),'fg'); this.rt(125,y,this.state.usd?this.usd(k):Math.round(k/T*100)+'%','dim'); });
+    this.text(70,33,this.state.usd?'Dollars are at API prices, not what a subscription costs.':'Dollars hidden. Press $ to show them.','dim');
+  }
+  vSessions(){
+    this.strip(); const st = this.state; this.box(3,6,COLS-6,14,'Sessions with the most avoidable work',true); this.fill(4,7,COLS-8,1,'panelAlt'); [[6,'date'],[22,'project'],[40,'session']].forEach(([x,l])=>this.text(x,7,l,'dim','panelAlt')); [[84,'turns'],[96,'tokens'],[126,'avoidable']].forEach(([x,l])=>this.rt(x,7,l,'dim','panelAlt'));
+    SS.forEach((s,i)=>{ const y = 9+i, on = i===st.si, bg = on?'sel':'bg'; this.selRow(4,y,COLS-8,on); this.text(6,y,s.d,'dim',bg); this.chip(14,y,s.h); this.text(22,y,s.p,'fg',bg); this.text(40,y,s.t,on?'selFg':'fg',bg,on); this.rt(84,y,String(s.turns),'dim',bg); this.rt(96,y,this.tk(s.tok),'fg',bg); this.bar(101,y,s.w,18,'warn',bg); this.rt(126,y,Math.round(s.w*100)+'%','fg',bg); this.reg(4,y,COLS-8,1,()=>this.setState({si:i})); });
+    const s = SS[st.si]; this.box(3,21,COLS-6,15,s.t+' · '+s.p+' · '+s.d); const a = Array.from(s.tape), W = 118; this.text(6,23,'start','dim'); this.rt(125,23,s.turns+' turns','dim');
+    for(let i=0;i<W;i++){ const c = TAPE[a[Math.floor(i/W*a.length)]][1]; this.put(6+i,24,'█',c); this.put(6+i,25,'█',c); }
+    let x = 6; Object.keys(TAPE).forEach(k=>{ const n = a.filter(c=>c===k).length; if(!n) return; this.put(x,27,'█',TAPE[k][1]); x += 2; x += this.text(x,27,TAPE[k][0]+' '+Math.round(n/a.length*100)+'%','dim')+4; });
+    this.text(6,29,'What to fix','fg',null,true); s.f.forEach((id,i)=>{ const f = F.find(f=>f.id===id), ct = CAT[f.c]; this.text(6,30+i,ct[0],ct[2]); const n = this.text(8,30+i,f.t,'fg'); this.text(10+n,30+i,f.rule+(this.state.applied[id]?' · applied':''),'dim'); this.reg(6,30+i,60,1,()=>this.openF(id)); });
+  }
+  vProof(){
+    this.strip(); const st = this.state; this.box(3,6,COLS-6,12,'Applied fixes',true); this.fill(4,7,COLS-8,1,'panelAlt'); [[6,'fix'],[42,'project'],[60,'applied']].forEach(([x,l])=>this.text(x,7,l,'dim','panelAlt')); [[80,'before'],[92,'after'],[104,'sessions']].forEach(([x,l])=>this.rt(x+(x===104?3:0),7,l,'dim','panelAlt')); this.text(111,7,'result','dim','panelAlt');
+    const V = p=>p.a==null?['… too early','dim']:p.a<p.b*.8?['↓ '+Math.round((1-p.a/p.b)*100)+'% lower','good']:['= no change','warn'];
+    PF.forEach((p,i)=>{ const y = 9+i*2, on = i===st.pfi, bg = on?'sel':'bg', v = V(p); this.selRow(4,y,COLS-8,on); this.text(6,y,p.t,on?'selFg':'fg',bg,on); this.text(42,y,p.pr,'dim',bg); this.text(60,y,p.on,'dim',bg); this.rt(80,y,String(p.b),'fg',bg); this.rt(92,y,p.a==null?'—':String(p.a),'fg',bg); this.rt(107,y,String(p.n),'dim',bg); this.text(111,y,v[0],v[1],bg,true); this.reg(4,y,COLS-8,1,()=>this.setState({pfi:i})); });
+    const p = PF[st.pfi], v = V(p), mx = Math.max(...p.s); this.box(3,19,COLS-6,17,p.t+' · '+p.u+' a session'); p.s.forEach((n,i)=>{ const x = 8+i*5+(i>5?4:0), h = n/mx*9; for(let j=0;j<9;j++){ const r = h-j; if(r>0) this.text(x,31-j,(r>=1?'█':'▁▂▃▄▅▆▇'[Math.floor(r*7)]).repeat(4),i>5?'accent':'faint'); } this.text(x+1,32,String(n),'dim'); });
+    if(p.a!=null){ for(let j=22;j<33;j++) this.put(39,j,'┊','dim'); this.text(8,21,'before','dim'); this.text(42,21,'after '+p.on,'dim'); } else this.text(42,27,'needs 10 sessions, has '+p.n,'dim');
+    this.text(78,22,v[0],v[1],null,true); const msg = p.a==null?'There are not enough sessions since the fix to compare. The result shows after 10.':p.a<p.b*.8?'Sessions after the fix do this less often. Other changes in the same weeks may have helped too.':'The rate did not move, so this written rule is not working. A check that runs by itself is the better fix here.'; let y = 24; this.wrap(msg,46).forEach(l=>this.text(78,y++,l,'fg'));
+    if(p.a!=null&&p.a>=p.b*.8){ y++; this.text(78,y,'enter','accent',null,true); this.text(84,y,'opens the stronger fix','dim'); this.reg(78,y,30,1,()=>this.openF('login')); }
+  }
+  vSources(){
+    this.box(3,2,COLS-6,34,'Sources · what each harness lets us see',true); this.fill(4,3,COLS-8,1,'panelAlt'); [[13,'harness'],[34,'depth'],[66,'what its sessions record']].forEach(([x,l])=>this.text(x,3,l,'dim','panelAlt')); this.rt(60,3,'sessions','dim','panelAlt');
+    HO.forEach((h,i)=>{ const y = 5+i, on = i===this.state.hi, bg = on?'sel':'bg', t = TIER[H[h].t]; this.selRow(4,y,COLS-8,on); this.chip(6,y,h); this.text(13,y,H[h].n,on?'selFg':'fg',bg,on); this.text(34,y,t[0]+' '+t[1],t[2],bg); this.rt(60,y,H[h].s?String(H[h].s):'not found',H[h].s?'fg':'faint',bg); this.text(66,y,H[h].r,'dim',bg); this.reg(4,y,COLS-8,1,()=>this.setState({hi:i})); });
+    let y = 26; [[3,'Every finding, with token and time savings.'],[2,'Every finding the data allows. Savings in tokens, with gaps shown as —.'],[1,'Wandering, steering and correction findings only. No token savings.']].forEach(([k,d])=>{ const t = TIER[k]; this.text(6,y,t[0]+' '+t[1],t[2],null,true); this.text(20,y,d,'dim'); y += 2; }); this.text(6,33,'Session stores are read, never written. Databases are read from a copy.','dim');
+  }
+  SET(){ return [['Look back',['win'],['30 days','7 days','90 days','everything'],'How much history the findings use.'],['Show a finding after',['min'],['1 session','2 sessions','3 sessions','5 sessions'],'One very costly session always shows.'],['How you pay',['pay'],['API prices','subscription, hide dollars'],'Set for each harness in config.toml.'],['Retro runs with',['run'],['ask each time','Claude Code','Codex CLI','opencode'],'Only used when you start a retro.'],['Prices',['prices'],['bundled · 2026-12-20','update now…'],'The only download, and only when you ask.'],['Open on',['start'],['fixes','spend','sessions'],'The first screen.']]; }
+  vSettings(){ this.box(3,2,COLS-6,34,'Settings',true); this.SET().forEach(([l,[k],o,d],i)=>{ const y = 5+i*4, on = i===this.state.seti, bg = on?'sel':'bg'; if(on){ this.fill(4,y,COLS-8,2,'sel'); [0,1].forEach(j=>this.put(4,y+j,'▌','accent','sel')); } this.text(7,y,l,on?'selFg':'fg',bg,on); this.text(7,y+1,d,'dim',bg); let x = 58; o.forEach((v,j)=>{ const s = j===this.state.cfg[k]; x += this.text(x,y,' '+v+' ',s?'accent':'dim',s?'panelAlt':bg,s); this.reg(x-v.length-2,y,v.length+2,1,()=>this.setCfg(k,j,i)); x++; }); this.reg(4,y,50,2,()=>this.setState({seti:i})); }); this.text(7,31,'Saved in ~/.aioptim/config.toml','dim'); }
+  setCfg(k,j,i){ if(k==='prices'&&j===1) return this.toast('would download one price file, after asking','info'); const c = Object.assign({},this.state.cfg); c[k] = j; this.setState({cfg:c, seti:i==null?this.state.seti:i, usd:k==='pay'?j===0:this.state.usd}); }
+  vSplash(){ const p = this.state.scan, x = 34; [['     ▂▂','border'],['  ▂▂ ██','border'],['  ██ ██ ▂▂','accent'],['  ██ ██ ██','accent']].forEach(([l],i)=>this.text(x+24,8+i,l,'accent')); this.text(x+22,13,'AI Optimizer','fg',null,true); this.text(x+9,15,'Reading your sessions. Nothing leaves this machine.','dim'); this.bar(x,18,p/100,56,'accent'); this.rt(x+61,18,p+'%','fg');
+    [['Find sessions','5 harnesses, 209 sessions',5],['Read tokens, tool calls and errors',Math.round(Math.min(1,p/70)*209)+' of 209',70],['Read AGENTS.md, CLAUDE.md and settings','14 files',85],['Compare sessions and rank fixes','',100]].forEach(([l,d,at],i)=>{ const done = p>=at, on = !done&&(i===0||p>=[0,5,70,85][i]); this.text(x,21+i*2,done?'✓':on?'▸':'·',done?'good':on?'accent':'faint'); this.text(x+2,21+i*2,l,done||on?'fg':'dim'); if(done||on) this.rt(x+61,21+i*2,d,'dim'); }); this.text(x+14,32,'esc','accent',null,true); this.text(x+18,32,'skip, and keep reading in the back','dim'); this.reg(x+14,32,40,1,()=>this.press('Escape')); }
+  drawToast(){ const t = this.state.toast, w = Array.from(t.s).length+6, x = COLS-3-w; this.fill(x,33,w,3,'panelAlt'); this.box(x,33,w,3,null,true); this.text(x+3,34,t.s,t.c,'panelAlt'); }
+
+  // ---- modals
+  drawModal(){
+    const m = this.state.modal, W = {apply:92, retro:84, report:76, help:92, quit:44, jump:48}[m], Ht = {apply:24, retro:25, report:20, help:26, quit:8, jump:19}[m], x = Math.floor((COLS-W)/2), y = Math.floor((ROWS-Ht)/2)-1;
+    const mix = hex=>{ const b = this.state.theme==='dark'?8:236; return '#'+[1,3,5].map(i=>Math.round(parseInt(hex.slice(i,i+2),16)*.45+b*.55).toString(16).padStart(2,'0')).join(''); };
+    for(let j=0;j<ROWS;j++) if(j!==37) for(let i=0;i<COLS;i++){ const c = this.buf[j][i]; c.fg = mix(c.fg); c.bg = mix(c.bg); } this.click = this.click.filter(r=>r.y===37);
+    this.reg(0,0,COLS,37,()=>this.setState({modal:null})); this.fill(x,y,W,Ht,'panel'); this.reg(x,y,W,Ht,()=>{}); this.box(x,y,W,Ht,{apply:'Apply this fix?',retro:'Run an LLM retro?',report:'Export a report',help:'Keys',quit:'Quit?',jump:'Screens'}[m],true);
+    for(let j=y;j<y+Ht;j++) for(let i=x;i<x+W;i++) this.buf[j][i].bg = this.C('panel');
+    const T = (yy,s,c,b)=>this.text(x+4,y+yy,s,c||'fg','panel',b); const btn = (bx,yy,l,p,k)=>{ const n = this.text(bx,y+yy,' '+l+' ',p?'bg':'fg',p?'accent':'panelAlt',p); this.reg(bx,y+yy,n,1,()=>this.press(k)); return bx+n+2; };
+    if(m==='apply'){ const f = this.cur(); T(2,f.t,'fg',true); T(3,this.P().id==='global'?f.target:this.P().p+'/'+f.target,'dim'); f.d.forEach((l,i)=>this.dline(x+4,y+5+i,W-8,l)); let yy = 13; [['Writes',f.id==='skills'?'11 files':f.id==='sprawl'?'2 files (docs/release.md is new)':'1 file'],['Always-loaded cost',f.load===0?'none':(f.load>0?'+':'−')+Math.abs(f.load)+' tokens a session'],['Backup','kept in the aioptim data folder, u to undo'],['Git','nothing is committed']].forEach(([a,b])=>{ T(yy,a,'dim'); this.text(x+26,y+yy,b,'fg','panel'); yy++; }); T(18,'If the file changes before you confirm, this stops and shows a new diff.','dim'); const bx = btn(x+4,21,'enter apply',true,'Enter'); btn(btn(bx,21,'c copy',false,'c'),21,'esc cancel',false,'Escape'); }
+    if(m==='retro'){ const run = this.state.run, R = ['Claude Code','Codex CLI','opencode'], busy = this.state.retro==='busy'; T(2,'Project','dim'); this.text(x+22,y+2,this.P().id==='global'?'global setup':this.P().id,'fg','panel',true); T(4,'Run with','dim'); let bx = x+22; R.forEach((r,i)=>{ const n = this.text(bx,y+4,' '+r+' ',i===run?'accent':'dim',i===run?'sel':'panel',i===run); this.reg(bx,y+4,n,1,()=>this.setState({run:i})); bx += n+1; }); T(6,'What is sent','dim'); ['6 findings and short excerpts from 11 sessions','CLAUDE.md and AGENTS.md','secrets already replaced'].forEach((l,i)=>this.text(x+22,y+6+i,l,'fg','panel')); T(10,'Estimated cost','dim'); this.text(x+22,y+10,'about 38k tokens in, 4k out','fg','panel',true); if(this.state.usd) this.text(x+22,y+11,'about $0.17 at API prices','dim','panel'); T(13,'What it adds','dim'); ['Lines that change nothing, and clearer rewrites','A check of the findings marked possible','Information the agent was missing'].forEach((l,i)=>this.text(x+22,y+13+i,l,'fg','panel')); this.wrap('The excerpts go to that tool\'s provider. It gets no tools and cannot change your files. Rewrites come back as diffs for you to confirm.',W-8).forEach((l,i)=>T(17+i,l,'dim')); if(busy) T(22,'▸ running in '+R[run]+'…','accent',true); else btn(btn(x+4,22,'enter run',true,'Enter'),22,'esc cancel',false,'Escape'); }
+    if(m==='report'){ T(2,'For '+(this.P().id==='global'?'your global setup':this.P().id),'dim'); [['HTML','one file, opens in any browser'],['Markdown','for a pull request or a wiki'],['JSON','every finding, for scripts']].forEach(([a,b],i)=>{ const on = i===this.state.exp; if(on) this.fill(x+2,y+4+i*2,W-4,1,'sel'); const bg = on?'sel':'panel'; this.text(x+4,y+4+i*2,on?'●':'○',on?'accent':'dim',bg); this.text(x+7,y+4+i*2,a,'fg',bg,on); this.text(x+20,y+4+i*2,b,'dim',bg); this.reg(x+2,y+4+i*2,W-4,1,()=>this.setState({exp:i})); }); T(11,'Session titles and excerpts are left out unless you add --evidence.','dim'); T(13,'Same thing, headless','dim'); T(14,'aioptim report '+(this.P().id==='global'?'--global':this.P().p)+' --format '+['html','md','json'][this.state.exp],'accent'); btn(btn(x+4,17,'enter write',true,'Enter'),17,'esc cancel',false,'Escape'); }
+    if(m==='help'){ const c = [[['Move',''],['↑↓ j k','move'],['tab','projects or fixes'],['enter','open'],['esc','back'],['1–4','change view'],['n N','next, previous finding']],[['Act',''],['a','apply a fix, after its diff'],['c','copy a fix'],['i','ignore a finding'],['u','undo an applied fix'],['r','LLM retro for this project'],['x','export a report']],[['Look',''],['f','filter by kind'],['o','sort'],['$','show or hide dollars'],['t A','theme, accent'],['S s','sources, settings'],['` q','all screens, quit']]]; c.slice(0,2).forEach((g,k)=>g.forEach(([a,b],i)=>{ const xx = x+4+k*43; this.text(xx,y+2+i+(i?1:0),a,i?'accent':'fg','panel',true); this.text(xx+9,y+2+i+(i?1:0),b,'dim','panel'); })); c[2].forEach(([a,b],i)=>{ this.text(x+4,y+12+i+(i?1:0),a,i?'accent':'fg','panel',true); this.text(x+13,y+12+i+(i?1:0),b,'dim','panel'); }); this.text(x+47,y+12,'Same thing, headless','fg','panel',true); ['aioptim findings --project .','aioptim findings --json --since 90d','aioptim fix <finding>','aioptim retro . --with codex','aioptim prices update'].forEach((l,i)=>this.text(x+47,y+14+i,l,'accent','panel')); T(22,'Every row, tab and button can be clicked too.','dim'); }
+    if(m==='quit'){ T(2,'Leave AI Optimizer?'); btn(btn(x+4,5,'q quit',true,'q'),5,'esc stay',false,'Escape'); }
+    if(m==='jump') SCREENS.forEach(([id,l],i)=>{ const on = i===(this.state.ji||0); if(on) this.fill(x+2,y+3+i,W-4,1,'sel'); this.text(x+4,y+3+i,l,on?'selFg':'fg',on?'sel':'panel',on); this.reg(x+2,y+3+i,W-4,1,()=>this.jump(id)); });
+  }
+
+  // ---- input
+  go(v){ this.setState({view:v, prev:v, modal:null}); }
+  openF(id){ const f = this.all().find(f=>f.id===id); if(!f) return; this.setState({cat:'all', sort:'impact', pi:PR.findIndex(p=>p.id===f.pr), view:'finding', prev:'fixes', pane:'fixes'}, ()=>this.setState({fi:Math.max(0,this.list().findIndex(g=>g.id===id))})); }
+  press(k){ this.onKey({key:k, preventDefault(){}}); }
+  apply(){ const f = this.cur(), a = Object.assign({},this.state.applied); a[f.id] = 1; this.setState({applied:a, modal:null}, ()=>this.setState({fi:Math.max(0,this.list().findIndex(g=>g.id===f.id))})); this.toast(f.kind==='habit'?'marked as done · we will compare the next sessions':'applied to '+f.target+' · u to undo'); }
+  onKey(e){
+    const st = this.state, k = e.key, m = st.modal, v = st.view; if(e.metaKey||e.ctrlKey||e.altKey||k==='Shift') return; const ok = ()=>e.preventDefault();
+    const dn = k==='ArrowDown'||k==='j', up = k==='ArrowUp'||k==='k', lf = k==='ArrowLeft'||k==='h', rg = k==='ArrowRight'||k==='l', mv = (i,n)=>Math.max(0,Math.min(n-1,i+(dn?1:-1)));
+    if(st.exited){ ok(); return this.jump('fixes'); }
+    if(m){ if(k==='Tab') return; ok(); if(k==='Escape') return this.setState({modal:null});
+      if(m==='apply'){ if(k==='Enter') return this.apply(); if(k==='c') return this.toast('diff copied'); }
+      if(m==='retro'&&st.retro!=='busy'){ if(lf||rg) return this.setState({run:(st.run+(rg?1:2))%3}); if(k==='Enter'){ this.setState({retro:'busy'}); clearTimeout(this._run); this._run = setTimeout(()=>{ this.setState({retro:'done', modal:null, pi:0, view:'fixes', pane:'fixes', cat:'all'}); this.toast('retro done · 1 new finding, 1 confirmed','info'); },1600); return; } }
+      if(m==='report'){ if(dn||up) return this.setState({exp:mv(st.exp,3)}); if(k==='Enter'){ this.setState({modal:null}); return this.toast('wrote aioptim-'+this.P().id+'.'+['html','md','json'][st.exp]); } }
+      if(m==='jump'){ if(dn||up) return this.setState({ji:mv(st.ji||0,SCREENS.length)}); if(k==='Enter') return this.jump(SCREENS[st.ji||0][0]); }
+      if(m==='quit'&&k==='q') return this.setState({exited:true, modal:null}); if(m==='help'&&k==='?') return this.setState({modal:null}); return; }
+    if(k==='`'){ ok(); return this.setState({modal:'jump'}); }
+    if(v==='splash'){ if(k==='Escape'){ ok(); this.setState({view:'fixes'}); } return; }
+    const views = {1:'fixes',2:'spend',3:'sessions',4:'proof'}; if(views[k]){ ok(); return this.go(views[k]); }
+    const g = {t:()=>this.setState({theme:st.theme==='dark'?'light':'dark'}), A:()=>this.setState({accent:ACC_ORDER[(ACC_ORDER.indexOf(st.accent)+1)%3]}), '?':()=>this.setState({modal:'help'}), q:()=>this.setState({modal:'quit'}), S:()=>this.setState({view:'sources'}), s:()=>this.setState({view:'settings'}), $:()=>this.setState({usd:!st.usd}), x:()=>this.setState({modal:'report'}), r:()=>st.retro==='done'?this.toast('this retro is up to date','info'):this.setState({modal:'retro'})}[k]; if(g){ ok(); return g(); }
+    if(k==='Escape'){ ok(); if(v==='fixes') return; return this.setState({view:v==='finding'?'fixes':st.prev}); }
+    if(v==='fixes'||v==='finding'){ const L = this.list(), f = this.cur(), i = Math.min(st.fi,L.length-1);
+      if(f){ if(k==='a'){ ok(); if(st.applied[f.id]) return this.toast('already applied · u to undo','info'); return f.kind==='habit'?this.apply():this.setState({modal:'apply'}); } if(k==='c'){ ok(); return this.toast('fix copied'); } if(k==='i'){ ok(); const o = Object.assign({},st.ignored); o[f.id] = 1; this.setState({ignored:o, view:'fixes'}); return this.toast('ignored · listed in config.toml','info'); } if(k==='u'){ ok(); if(!st.applied[f.id]) return this.toast('not applied yet','info'); const a = Object.assign({},st.applied); delete a[f.id]; this.setState({applied:a}); return this.toast('undone · file restored'); } }
+      if(v==='finding'){ if(k==='n'||rg||dn){ ok(); return this.setState({fi:(i+1)%L.length}); } if(k==='N'||lf||up){ ok(); return this.setState({fi:(i-1+L.length)%L.length}); } return; }
+      if(k==='Tab'||lf||rg){ ok(); return this.setState({pane:lf?'projects':rg?'fixes':st.pane==='fixes'?'projects':'fixes'}); }
+      if(k==='f'){ ok(); return this.setState({cat:CATS[(CATS.indexOf(st.cat)+1)%5], fi:0}); } if(k==='o'){ ok(); const o = ['impact','tokens','time','sessions']; return this.setState({sort:o[(o.indexOf(st.sort)+1)%4], fi:0}); }
+      if(dn||up){ ok(); return st.pane==='projects'?this.setState({pi:mv(st.pi,PR.length), fi:0}):this.setState({fi:mv(i,L.length)}); }
+      if(k==='Enter'){ ok(); return st.pane==='projects'?this.setState({pane:'fixes'}):f&&this.setState({view:'finding'}); } return; }
+    if(v==='sessions'){ if(dn||up){ ok(); return this.setState({si:mv(st.si,SS.length)}); } if(k==='Enter'){ ok(); return this.openF(SS[st.si].f[0]); } }
+    if(v==='proof'){ if(dn||up){ ok(); return this.setState({pfi:mv(st.pfi,PF.length)}); } if(k==='u'){ ok(); return this.toast('restores the backup, after asking','info'); } if(k==='Enter'&&st.pfi===2){ ok(); return this.openF('login'); } }
+    if(v==='sources'&&(dn||up)){ ok(); return this.setState({hi:mv(st.hi,HO.length)}); }
+    if(v==='settings'){ if(dn||up){ ok(); return this.setState({seti:mv(st.seti,6)}); } if(lf||rg||k==='Enter'){ ok(); const s = this.SET()[st.seti], n = s[2].length; return this.setCfg(s[1][0],(st.cfg[s[1][0]]+(lf?n-1:1))%n); } }
+  }
+  cell(e){ const t = this.root&&this.root.querySelector('[data-opt-term]'); if(!t) return null; const r = t.getBoundingClientRect(); if(!r.width) return null; const x = Math.floor((e.clientX-r.left)/(r.width/COLS)), y = Math.floor((e.clientY-r.top)/(r.height/ROWS)); let hit = null; for(let i=this.click.length-1;i>=0&&!hit;i--){ const c = this.click[i]; if(x>=c.x&&x<c.x+c.w&&y>=c.y&&y<c.y+c.h) hit = c; } return {t,hit}; }
+  onMove(e){ const c = this.cell(e); if(c) c.t.style.cursor = c.hit&&c.hit.w<COLS&&!(this.state.modal&&c.hit.h>10)?'pointer':'default'; }
+  onDown(e){ try{ this.root.focus({preventScroll:true}); }catch(x){} if(this.state.exited) return this.jump('fixes'); const c = this.cell(e); if(c&&c.hit){ e.preventDefault(); c.hit.fn(); } }
+
+  // ---- buffer to elements
+  renderVals(){
+    this.compose(); const bgs = [], txt = [], cw = this.cw, ch = this.ch, base = this.C('bg');
+    for(let y=0;y<ROWS;y++){ const r = this.buf[y]; for(let x=0;x<COLS;){ let e = x; while(e+1<COLS&&r[e+1].bg===r[x].bg) e++; if(r[x].bg!==base) bgs.push({s:{position:'absolute',left:(x*cw)+'px',top:(y*ch)+'px',width:((e-x+1)*cw+.6)+'px',height:(ch+.6)+'px',background:r[x].bg}}); x = e+1; }
+      for(let x=0;x<COLS;){ const c = r[x]; if(c.ch===' '){ x++; continue; } const st = {position:'absolute',left:(x*cw)+'px',top:(y*ch)+'px',height:ch+'px',lineHeight:ch+'px',color:c.fg,fontWeight:c.b?700:400,whiteSpace:'pre'};
+        if('█▁▂▃▄▅▆▇▌'.includes(c.ch)){ let e = x; while(e+1<COLS&&r[e+1].ch===c.ch&&r[e+1].fg===c.fg) e++; const f = c.ch==='█'||c.ch==='▌'?1:('▁▂▃▄▅▆▇'.indexOf(c.ch)+1)/8; bgs.push({s:{position:'absolute',left:(x*cw)+'px',top:((y+1-f)*ch)+'px',width:(c.ch==='▌'?cw/2:(e-x+1)*cw+.4)+'px',height:(f*ch+.5)+'px',background:c.fg}}); x = e+1; continue; }
+        if(c.ch.codePointAt(0)>126){ txt.push({t:c.ch,s:Object.assign(st,{width:cw+'px',textAlign:'center'})}); x++; continue; }
+        let e = x, s = c.ch; while(e+1<COLS){ const n = r[e+1]; if(n.ch.codePointAt(0)>126||(n.ch!==' '&&(n.fg!==c.fg||n.b!==c.b))) break; s += n.ch; e++; } txt.push({t:s.replace(/\s+$/,''),s:st}); x = e+1; } }
+    return { bgs, txt, rootStyle:{position:'fixed',inset:0,display:'flex',alignItems:'center',justifyContent:'center',background:this.state.theme==='dark'?'#070708':'#dcd7cb',outline:'none',overflow:'hidden'},
+      termStyle:{position:'relative',flex:'none',width:(COLS*cw)+'px',height:(ROWS*ch)+'px',background:base,color:this.C('fg'),fontFamily:"'JetBrains Mono', ui-monospace, monospace",fontSize:this.fs+'px',fontVariantLigatures:'none',overflow:'hidden',borderRadius:'6px',userSelect:'none'} };
+  }
+}
+</script>
+</body>
+</html>

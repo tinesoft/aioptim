@@ -1,0 +1,335 @@
+//! Each rule: a session that fires it, one just under its limit, and one that must stay silent.
+
+mod common;
+
+use aioptim_core::{FixKind, Impact, LineChange, RuleId};
+use common::Machine;
+use serde_json::json;
+
+// ── re-read ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn reading_the_same_file_three_times_is_a_finding() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.read("db/schema.sql", 5000)
+            .read("db/schema.sql", 5000)
+            .read("db/schema.sql", 5000)
+            .calls(2);
+    });
+    let f = m.finding(RuleId::ReRead);
+    assert_eq!(f.title, "Stop re-reading db/schema.sql");
+    assert_eq!(f.sessions, 2);
+    assert_eq!(f.evidence.len(), 2);
+    assert_eq!(f.evidence[0].label, "read 3×");
+    assert_eq!(f.evidence[0].title.as_deref(), Some("please do s1"));
+    assert_eq!(f.fix.kind, FixKind::Pointer);
+    assert_eq!(f.fix.target.as_deref(), Some("AGENTS.md"));
+    // The second read is written once (1.25) and read from the cache on two later calls (0.05
+    // each); the third is written once and read once. Two sessions.
+    let each = 5000.0 * (1.25 + 2.0 * 0.05) + 5000.0 * (1.25 + 0.05);
+    assert_eq!(f.saving.tokens, Some((each * 2.0) as u64));
+    assert_eq!(f.impact, Impact::High);
+}
+
+#[test]
+fn two_reads_are_not_a_loop() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.read("a.rs", 5000).read("a.rs", 5000).calls(2);
+    });
+    assert!(m.findings(RuleId::ReRead).is_empty());
+}
+
+#[test]
+fn reading_again_after_an_edit_or_a_compaction_is_fine() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.read("a.rs", 5000).read("a.rs", 5000).edit("a.rs");
+        t.read("a.rs", 5000).read("a.rs", 5000);
+        t.record(json!({"type": "system", "subtype": "compact_boundary"}));
+        t.record(json!({"type": "user", "isCompactSummary": true,
+            "message": {"role": "user", "content": "This session is being continued"}}));
+        t.read("a.rs", 5000).read("a.rs", 5000).calls(1);
+    });
+    assert!(m.findings(RuleId::ReRead).is_empty());
+}
+
+#[test]
+fn reading_different_parts_of_a_file_is_fine() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for offset in [1, 101, 201, 301] {
+            let path = m.project().join("big.rs");
+            t.tool(
+                "Read",
+                json!({"file_path": path, "offset": offset, "limit": 100}),
+                1,
+                &"abcd".repeat(3000),
+                false,
+            );
+        }
+        t.calls(1);
+    });
+    assert!(m.findings(RuleId::ReRead).is_empty());
+}
+
+// ── big output ───────────────────────────────────────────────────────────────
+
+#[test]
+fn a_result_over_10k_tokens_is_a_finding() {
+    let m = Machine::new();
+    m.write("CLAUDE.md", "# Shop\n");
+    m.twice(|t| {
+        t.bash(
+            "cd load && BASE=x k6 run load/charges.js 2>&1 | tee log",
+            5,
+            &"abcd".repeat(14_000),
+        )
+        .calls(1);
+    });
+    let f = m.finding(RuleId::BigOutput);
+    assert_eq!(f.title, "Shorten the output of `k6 run`");
+    assert_eq!(f.evidence[0].label, "14k tokens");
+    assert_eq!(f.fix.target.as_deref(), Some("CLAUDE.md"));
+    // 1,000 tokens stay for a summary.
+    assert_eq!(f.saving.tokens, Some((2.0 * 13_000.0 * 1.25) as u64));
+}
+
+#[test]
+fn a_result_of_10k_tokens_is_not() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.bash("k6 run a.js", 5, &"abcd".repeat(10_000)).calls(1);
+    });
+    assert!(m.findings(RuleId::BigOutput).is_empty());
+}
+
+#[test]
+fn an_output_the_model_never_saw_costs_nothing() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.bash("k6 run a.js", 5, &"abcd".repeat(20_000));
+    });
+    assert_eq!(m.finding(RuleId::BigOutput).saving.tokens, Some(0));
+}
+
+// ── retry loop ───────────────────────────────────────────────────────────────
+
+#[test]
+fn the_same_failure_three_times_is_a_finding() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for pid in 0..3 {
+            t.fail(
+                "cargo test --test api",
+                20,
+                &format!("running 3 tests\nerror: connection refused on :5432 (pid {pid})"),
+            );
+        }
+        t.calls(1);
+    });
+    let f = m.finding(RuleId::RetryLoop);
+    assert_eq!(f.title, "Fix what makes `cargo test` fail");
+    assert!(
+        f.why.contains("connection refused on :5432 (pid 0)"),
+        "{}",
+        f.why
+    );
+    assert_eq!(f.evidence[0].label, "failed 3×");
+    assert_eq!(f.fix.kind, FixKind::Check);
+    // The first failure was useful; the other two took 20 s each, in two sessions.
+    assert_eq!(f.saving.ms, 80_000);
+}
+
+#[test]
+fn two_failures_are_not_a_loop() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.fail("cargo test", 1, "error: refused")
+            .fail("cargo test", 1, "error: refused");
+    });
+    assert!(m.findings(RuleId::RetryLoop).is_empty());
+}
+
+#[test]
+fn failing_between_edits_is_a_fix_being_tried() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for _ in 0..4 {
+            t.fail("cargo test", 1, "error: assertion failed")
+                .edit("a.rs");
+        }
+    });
+    assert!(m.findings(RuleId::RetryLoop).is_empty());
+}
+
+#[test]
+fn different_errors_and_refused_commands_are_not_a_loop() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.fail("make", 1, "error: no rule")
+            .fail("make", 1, "error: missing separator")
+            .fail("make", 1, "fatal: disk full");
+        for _ in 0..3 {
+            t.tool(
+                "Bash",
+                json!({"command": "git push"}),
+                1,
+                "The user doesn't want to proceed with this tool use.",
+                true,
+            );
+        }
+        // Only an exit code: `grep` found nothing.
+        for _ in 0..3 {
+            t.fail("grep -r x src", 1, "");
+        }
+    });
+    assert!(m.findings(RuleId::RetryLoop).is_empty());
+}
+
+// ── slow command ─────────────────────────────────────────────────────────────
+
+#[test]
+fn a_slow_command_run_three_times_is_a_finding() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.bash("pnpm vitest run", 100, "ok")
+            .bash("pnpm vitest run", 90, "ok")
+            .bash("pnpm vitest run", 80, "ok");
+    });
+    let f = m.finding(RuleId::SlowCommand);
+    assert_eq!(f.title, "Run less with `pnpm vitest`");
+    assert_eq!(f.evidence[0].label, "ran 3×, 90s each");
+    // One full run, the longest, is still needed.
+    assert_eq!(f.saving.ms, 2 * 170_000);
+    assert!(f.possible.is_some());
+}
+
+#[test]
+fn quick_background_or_abandoned_commands_are_fine() {
+    let m = Machine::new();
+    m.twice(|t| {
+        for _ in 0..4 {
+            t.bash("make lint", 59, "ok");
+            t.tool(
+                "Bash",
+                json!({"command": "make serve", "run_in_background": true}),
+                300,
+                "started",
+                false,
+            );
+            t.bash("make deploy", 3600, "ok");
+        }
+        t.bash("make all", 100, "ok").bash("make all", 100, "ok");
+    });
+    assert!(m.findings(RuleId::SlowCommand).is_empty());
+}
+
+// ── cache break ──────────────────────────────────────────────────────────────
+
+fn text() -> serde_json::Value {
+    json!([{"type": "text", "text": "ok"}])
+}
+
+#[test]
+fn changing_the_model_mid_session_is_a_finding() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.call_with((0, 10, 0, 50_000), text());
+        t.wait(30)
+            .model("claude-sonnet-5-6")
+            .call_with((0, 10, 0, 51_000), text());
+    });
+    let f = m.finding(RuleId::CacheBreak);
+    assert_eq!(f.title, "Choose the model before the first prompt");
+    assert_eq!(f.fix.kind, FixKind::Habit);
+    assert_eq!(f.evidence[0].label, "1×, 50k tokens written again");
+    // Written (1.25) where a cache read (0.05) would have done.
+    assert_eq!(f.saving.tokens, Some((2.0 * 50_000.0 * 1.2) as u64));
+    assert!(f.possible.is_none());
+}
+
+#[test]
+fn a_lost_cache_with_no_recorded_cause_is_only_possible() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.call_with((0, 10, 0, 50_000), text());
+        t.wait(30).call_with((0, 10, 10_000, 41_000), text());
+    });
+    let f = m.finding(RuleId::CacheBreak);
+    assert!(f.possible.is_some());
+    assert_eq!(f.evidence[0].label, "1×, 40k tokens written again");
+}
+
+#[test]
+fn an_expired_cache_a_small_context_and_a_compaction_are_fine() {
+    let m = Machine::new();
+    m.twice(|t| {
+        t.call_with((0, 10, 0, 50_000), text());
+        t.wait(301).call_with((0, 10, 0, 51_000), text());
+        t.record(json!({"type": "system", "subtype": "compact_boundary"}));
+        t.wait(10).call_with((0, 10, 0, 19_000), text());
+        t.wait(10).call_with((0, 10, 0, 19_500), text());
+    });
+    assert!(m.findings(RuleId::CacheBreak).is_empty());
+}
+
+// ── stale line ───────────────────────────────────────────────────────────────
+
+#[test]
+fn a_path_that_moved_is_corrected() {
+    let m = Machine::new();
+    m.write("modules/api_gateway/stage.tf", "");
+    m.write(
+        "CLAUDE.md",
+        "# Infra\n\nStages: `modules/gateway/stage.tf`\nGone: [notes](docs/notes.md)\n",
+    );
+    m.twice(|t| {
+        t.calls(3);
+    });
+    let f = m.finding(RuleId::StaleLine);
+    assert_eq!(f.title, "Fix 2 paths in CLAUDE.md that do not exist");
+    assert_eq!(
+        f.fix.diff,
+        [
+            LineChange::Remove("Stages: `modules/gateway/stage.tf`".into()),
+            LineChange::Add("Stages: `modules/api_gateway/stage.tf`".into()),
+        ]
+    );
+    assert!(f.fix.text.contains("line 4 (docs/notes.md)"));
+    assert_eq!(f.evidence.len(), 2);
+}
+
+#[test]
+fn words_that_only_look_like_paths_are_left_alone() {
+    let m = Machine::new();
+    m.write("src/main.rs", "");
+    m.write("docs/a.md", "");
+    m.write(
+        "CLAUDE.md",
+        "Repo `tinesoft/aigrep`, type `text/html`, branch `feat/login`, `src/main.rs:12`,\n\
+         `docs/<name>.md`, `src/*.rs`, `~/x/y.md`, `/etc/x.conf`, `dist/target/app.js`,\n\
+         `npm run a/b.js`, [site](https://example.com/a/b.html), [a](docs/a.md#part).\n\
+         ```\ndocs/example.md `src/none.rs`\n```\n",
+    );
+    m.twice(|t| {
+        t.calls(1);
+    });
+    assert!(m.findings(RuleId::StaleLine).is_empty());
+}
+
+#[test]
+fn agents_md_counts_for_claude_code_only_when_it_is_imported() {
+    let m = Machine::new();
+    m.write("AGENTS.md", "See `docs/gone.md`.\n");
+    m.twice(|t| {
+        t.calls(1);
+    });
+    assert!(m.findings(RuleId::StaleLine).is_empty());
+    m.write("CLAUDE.md", "@AGENTS.md\n");
+    assert_eq!(
+        m.finding(RuleId::StaleLine).title,
+        "Fix 1 path in AGENTS.md that does not exist"
+    );
+}

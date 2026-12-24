@@ -1,0 +1,64 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "defaultBase": "develop",
+  "namedInputs": {
+    "default": ["{projectRoot}/**/*", "sharedGlobals"],
+    "sharedGlobals": [
+      "{workspaceRoot}/Cargo.toml",
+      "{workspaceRoot}/Cargo.lock"
+    ]
+  },
+  "targetDefaults": {
+    "build": {
+      "cache": true,
+      "inputs": ["default", "^default"]
+    },
+    "test": {
+      "cache": true,
+      "inputs": ["default", "^default"]
+    },
+    "lint": {
+      "cache": true,
+      "inputs": ["default", "^default"]
+    },
+    "check": {
+      "cache": true,
+      "inputs": ["default", "^default"]
+    },
+    "fmt": {
+      "cache": true,
+      "inputs": ["default", "^default"]
+    }
+  },
+  "plugins": ["@monodon/rust"],
+  "release": {
+    "projects": ["crates/*", "packages/*"],
+    "projectsRelationship": "fixed",
+    "releaseTag": {
+      "pattern": "v{version}"
+    },
+    "version": {
+      "conventionalCommits": true
+    },
+    "changelog": {
+      "projectChangelogs": false,
+      "workspaceChangelog": {
+        "file": "CHANGELOG.md",
+        "createRelease": "github"
+      }
+    },
+    "git": {
+      "commit": true,
+      "commitMessage": "chore(release): v{version} [skip ci]",
+      "tag": true,
+      "push": true
+    }
+  },
+  "analytics": false,
+  "tui": {
+    "autoExit": true
+  },
+  "affected": {
+    "legacy": true
+  }
+}

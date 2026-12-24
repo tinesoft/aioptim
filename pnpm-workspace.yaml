@@ -1,0 +1,14 @@
+packages:
+  - packages/*
+allowBuilds:
+  nx: true
+# The launcher's optionalDependencies are 0.0.0 placeholders that tools/scripts/npm-publish.mjs
+# pins to the release version, so pnpm must never try to fetch them.
+ignoredOptionalDependencies:
+  - '@aioptim/darwin-arm64'
+  - '@aioptim/darwin-x64'
+  - '@aioptim/linux-x64-gnu'
+  - '@aioptim/linux-arm64-gnu'
+  - '@aioptim/win32-x64-msvc'
+patchedDependencies:
+  '@monodon/rust@3.0.0': patches/@monodon__rust@3.0.0.patch

@@ -1,0 +1,2 @@
+# A merge or pull that changes pnpm-lock.yaml reinstalls the dependencies.
+sh tools/scripts/install-if-lockfile-changed.sh ORIG_HEAD HEAD

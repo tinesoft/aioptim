@@ -1,0 +1,14 @@
+[workspace]
+resolver = '3'
+members = [
+    'crates/aioptim-core',
+    'crates/aioptim',
+]
+
+[workspace.package]
+rust-version = '1.94'
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1

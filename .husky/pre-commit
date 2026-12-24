@@ -1,0 +1,14 @@
+# pre-merge-commit is skipped when a conflicted merge is concluded with `git commit`; refuse it here too.
+if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+  echo "Merge commits are not allowed: history is linear. Rebase onto the target, then fast-forward (git merge --ff-only)." >&2
+  exit 1
+fi
+node tools/scripts/check-test-seams.mjs
+pnpm exec lint-staged
+# Test only the projects this commit's staged files affect (and what depends on them). Without
+# --files, Nx compares with develop, so every commit on a branch re-tests the whole branch; CI
+# still runs every project.
+files=$(git diff --cached --name-only | paste -sd, -)
+if [ -n "$files" ]; then
+  pnpm exec nx affected -t test --files="$files"
+fi

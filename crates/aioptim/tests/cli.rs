@@ -1,0 +1,118 @@
+//! The command line, as a user or a script runs it. The sessions are dated around 2026-12-10,
+//! so every run looks at all of them.
+
+mod common;
+
+use common::Machine;
+
+#[test]
+fn findings_show_what_to_change_and_the_sessions_behind_it() {
+    let m = Machine::with_findings();
+    let out = m.ok(&["findings", "--since", "all"]);
+    for part in [
+        "~/code/shop\n2 sessions · ",
+        "▲ high    Stop re-reading src/app.rs",
+        "re-read · 2 sessions · saves up to ",
+        "Fix (pointer in CLAUDE.md): ",
+        "+ `src/app.rs`: search it for the part you need, then read only those lines.",
+        "2026-12-09  cla  read 3×  please do s1",
+        "Fix 2 paths in CLAUDE.md that do not exist",
+        "- Main: `src/main.rs`",
+        "+ Main: `crates/app/main.rs`",
+        "Savings are estimates",
+    ] {
+        let out = out.replace('\\', "/");
+        assert!(out.contains(part), "missing {part:?} in:\n{out}");
+    }
+    assert!(!out.contains('\x1b'), "colours without a terminal");
+    assert_eq!(out, m.ok(&["--since", "all"]), "findings is the default");
+}
+
+#[test]
+fn json_gives_one_finding_per_line() {
+    let m = Machine::with_findings();
+    let out = m.ok(&["findings", "--since", "all", "--json"]);
+    let findings: Vec<serde_json::Value> = out
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(findings.len(), 2);
+    assert_eq!(findings[0]["rule"], "re-read");
+    assert_eq!(findings[0]["group"], "tokens");
+    assert_eq!(findings[0]["impact"], "high");
+    assert_eq!(findings[0]["harnesses"][0], "cla");
+    assert_eq!(findings[0]["fix"]["diff"][0]["change"], "add");
+    assert!(findings[0]["saving"]["tokens"].as_u64().unwrap() > 0);
+    assert_eq!(findings[0]["id"].as_str().unwrap().len(), 8);
+}
+
+#[test]
+fn a_project_and_a_limit_narrow_the_findings() {
+    let m = Machine::with_findings();
+    let lines = |args: &[&str]| {
+        let mut all = vec!["findings", "--since", "all", "--json"];
+        all.extend(args);
+        m.ok(&all).lines().count()
+    };
+    assert_eq!(lines(&["--project", "."]), 2);
+    assert_eq!(lines(&["--project", "src"]), 2, "a folder in the project");
+    assert_eq!(lines(&["--project", "/elsewhere"]), 0);
+    assert_eq!(lines(&["--harness", "cdx,opc"]), 0);
+    // Costly enough to show from one session, unlike the dead paths.
+    assert_eq!(lines(&["--min-sessions", "3"]), 1);
+}
+
+#[test]
+fn an_empty_machine_says_what_to_do_next() {
+    let m = Machine::new();
+    let out = m.ok(&[]);
+    assert_eq!(
+        out,
+        "No sessions found in the last 30 days.\nSee what aioptim can read with: aioptim sources\n"
+    );
+}
+
+#[test]
+fn sources_show_what_was_found() {
+    let m = Machine::with_findings();
+    let out = m.ok(&["sources"]).replace('\\', "/");
+    assert_eq!(out.lines().count(), 20);
+    let claude = out.lines().nth(1).unwrap();
+    assert!(claude.starts_with("cla  Claude Code"), "{claude}");
+    assert!(claude.ends_with("2  ~/.claude/projects"), "{claude}");
+    assert!(out.contains("cdx  Codex CLI        full              -  not read yet"));
+    assert_eq!(m.ok(&["sources", "--json"]).lines().count(), 19);
+}
+
+#[test]
+fn prices_are_dated_and_never_updated_by_a_script() {
+    let m = Machine::new();
+    assert!(m
+        .ok(&["prices"])
+        .contains("model prices from https://models.dev, dated 20"));
+    let out = m.run(&["prices", "update"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("needs a terminal"));
+}
+
+#[test]
+fn a_wrong_argument_exits_with_2() {
+    let m = Machine::new();
+    for args in [
+        &["--since", "soon"][..],
+        &["--harness", "nope"],
+        &["--min-sessions", "0"],
+        &["nothing"],
+    ] {
+        assert_eq!(m.run(args).status.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
+fn a_bad_setting_is_reported_and_does_not_stop_it() {
+    let m = Machine::with_findings();
+    common::write(&m.data.path().join("config.toml"), "min_sessions = 0\n");
+    let out = m.run(&["--since", "all"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("min_sessions must be a number from 1"));
+}

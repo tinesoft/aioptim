@@ -1,0 +1,6 @@
+docs/
+.claude/
+.husky/
+.scratch/
+tmp/
+.pnpm-store/

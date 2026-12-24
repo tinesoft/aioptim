@@ -1,0 +1,38 @@
+{
+  "name": "aioptim",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.34.5",
+  "description": "Find what to change in your projects to spend fewer tokens and less time on AI coding",
+  "author": {
+    "name": "Tine Kondo",
+    "email": "kondotine@gmail.com"
+  },
+  "license": "MIT",
+  "scripts": {
+    "prepare": "husky && git config merge.ff only && git config pull.ff only",
+    "build": "nx run-many -t build",
+    "test": "nx run-many -t test",
+    "lint": "nx run-many -t lint",
+    "format": "nx format && cargo fmt --all",
+    "migrate": "nx migrate latest",
+    "run-migrations": "nx migrate --run-migrations --if-exists",
+    "ci": "pnpm install --frozen-lockfile",
+    "reset": "nx reset && rm -rf dist",
+    "release": "nx release",
+    "release:dry": "nx release --dry-run",
+    "smoke:npm": "node tools/scripts/npm-smoke.mjs",
+    "release:promote": "node tools/scripts/release-promote.mjs"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.0.2",
+    "@commitlint/config-conventional": "^21.0.2",
+    "@monodon/rust": "^3.0.0",
+    "@nx/js": "24.1.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.0.8",
+    "nx": "24.1.1",
+    "prettier": "~3.6.2"
+  }
+}

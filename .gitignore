@@ -1,0 +1,40 @@
+# macOS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
+
+# Scratch / temp
+tmp/
+
+# Env
+.env
+.env.local
+*.local
+*.local.json
+
+# Logs
+*.log
+
+# Dependencies
+node_modules
+
+# Build output
+dist/
+target/
+
+# Nx
+.nx/installation
+.nx/cache
+.nx/workspace-data
+.nx/self-healing
+.nx/migrate-runs
+.nx/polygraph
+
+# Claude Code agent worktrees
+.claude/worktrees/
+
+# pnpm store (created in-repo when node_modules is a separate volume)
+.pnpm-store/
+

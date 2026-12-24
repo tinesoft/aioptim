@@ -1,0 +1,114 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/images/aioptim-tagline-dark.svg">
+  <img alt="aioptim: spend less on every AI session" src="assets/images/aioptim-tagline.svg" width="600">
+</picture>
+
+[![CI](https://github.com/tinesoft/aioptim/actions/workflows/ci.yml/badge.svg)](https://github.com/tinesoft/aioptim/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+</div>
+
+AI Optimizer (`aioptim`) reads the AI coding sessions stored on your machine and shows, for each
+project, what to change to use fewer tokens, spend less and wander less. Every finding comes with
+the sessions behind it, an estimated saving and a fix.
+
+```text
+~/code/billing-api
+5 sessions · 738k tokens · $2.95 at API prices · 42m active
+
+  ▲ high    Stop re-reading db/schema.sql
+            re-read · 5 sessions · saves up to 324k tokens (43.9%)
+            The same lines are read again and again in one session, with no change in between.
+            Fix (pointer in CLAUDE.md): Tell the agent how to find its way in this file.
+            + `db/schema.sql`: search it for the part you need, then read only those lines.
+            2026-12-10  cla  read 5×  retry with backoff
+```
+
+> [!NOTE]
+> **Early version.** It reads Claude Code, runs six rules and prints findings. The terminal UI,
+> applying fixes, Codex CLI, opencode and the other harnesses come next: see the
+> [spec](.scratch/aioptim/spec.md). It is not on npm or crates.io yet.
+
+## Install
+
+From source, with [Rust](https://rustup.rs) 1.94 or newer:
+
+```sh
+git clone https://github.com/tinesoft/aioptim.git
+cd aioptim
+cargo install --path crates/aioptim
+```
+
+## Use
+
+```sh
+aioptim                                  # what to change, in every project
+aioptim findings --project .             # only this project
+aioptim findings --since 90d             # look back further (or: --since all)
+aioptim findings --min-sessions 3        # ask for more evidence
+aioptim findings --json                  # one finding per line, for scripts
+aioptim sources                          # each harness, and what it lets aioptim find
+aioptim prices                           # the date of the model prices
+aioptim prices update                    # download newer ones, after asking
+```
+
+## What it finds
+
+| Rule           | Fires when                                                                                    |
+| -------------- | --------------------------------------------------------------------------------------------- |
+| `re-read`      | The same lines of a file are read 3 or more times in a session, with no change in between     |
+| `big-output`   | One tool result is over 10k tokens                                                            |
+| `cache-break`  | Most of the cached context is written again before the cache expired, as after a model change |
+| `retry-loop`   | The same command fails 3 or more times with the same error, with no edit in between           |
+| `slow-command` | A command over 60 seconds runs 3 or more times in a session                                   |
+| `stale-line`   | `CLAUDE.md` or `AGENTS.md` names a path that doesn't exist                                    |
+
+A finding needs 2 sessions from the last 30 days, or one that wasted 5% of the project's tokens or
+time on its own.
+
+**Savings are estimates.** Tokens are weighted by price, because a cached token costs far less than
+a fresh one. Harnesses don't record the size of each tool result, so it is estimated from its text.
+Dollars are API prices, not what a subscription costs you.
+
+## Your data
+
+- **Session stores and projects are only read.** This version writes nothing but its own files.
+- **No network**, except `aioptim prices update`, which asks first.
+- **Numbers only.** aioptim keeps numbers about each session after your harness deletes it, but no
+  session text, command or prompt.
+- **Secrets are redacted** in everything it shows.
+
+The database is in your platform's data directory (`~/.local/share/aioptim` on Linux,
+`~/Library/Application Support/aioptim` on macOS, `%APPDATA%\aioptim` on Windows). `AIOPTIM_HOME`
+moves it, and the settings, elsewhere.
+
+## Settings
+
+`~/.aioptim/config.toml`; every line is optional:
+
+```toml
+since_days = 30            # how far back to look; 0 for everything
+min_sessions = 2           # how many sessions must show a problem
+subscriptions = ["cla"]    # harnesses you pay by subscription: shows no dollars
+
+[prices."my-model"]        # dollars per million tokens, over the price table
+input = 2.0
+output = 8.0
+cache_read = 0.2           # optional
+cache_write = 2.5          # optional
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the tests, adding a rule or a
+harness, and the commit conventions.
+
+## License
+
+[MIT](LICENSE) © 2026 Tine Kondo
+
+Redaction rules adapt regexes from gitleaks and ripsecrets, the steering-file rules follow
+[mattpocock/skills](https://github.com/mattpocock/skills), and prices come from
+[models.dev](https://models.dev): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

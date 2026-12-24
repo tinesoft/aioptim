@@ -1,0 +1,19 @@
+# Add files here to ignore them from prettier formatting
+/dist
+/coverage
+/.nx/cache
+/.nx/workspace-data
+
+# Design mock, docs and wayfinder tracker files - not formatted by prettier
+/docs
+/.scratch
+/tmp
+/CHANGELOG.md
+
+# Lockfile has its own formatting; prettier's YAML style diverges and would
+# rewrite the whole file on every dependency change
+/pnpm-lock.yaml
+
+
+# Written by a script or a download, in models.dev's order
+/crates/aioptim-core/prices.json

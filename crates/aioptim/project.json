@@ -1,0 +1,63 @@
+{
+  "name": "aioptim",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "./crates/aioptim/src",
+  "targets": {
+    "build": {
+      "cache": true,
+      "executor": "@monodon/rust:build",
+      "outputs": ["{options.target-dir}"],
+      "options": {
+        "target-dir": "dist/target/aioptim"
+      },
+      "configurations": {
+        "production": { "release": true }
+      }
+    },
+    "test": {
+      "cache": true,
+      "executor": "@monodon/rust:test",
+      "options": {
+        "target-dir": "dist/target/aioptim"
+      },
+      "configurations": {
+        "production": { "release": true }
+      }
+    },
+    "lint": {
+      "cache": true,
+      "executor": "@monodon/rust:lint",
+      "options": {
+        "all-targets": true,
+        "target-dir": "dist/target/aioptim",
+        "args": ["-D", "warnings"]
+      }
+    },
+    "check": {
+      "cache": true,
+      "executor": "@monodon/rust:check",
+      "options": {
+        "target-dir": "dist/target/aioptim"
+      }
+    },
+    "fmt": {
+      "cache": true,
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "cargo fmt -p aioptim -- --check"
+      }
+    },
+    "run": {
+      "executor": "@monodon/rust:run",
+      "outputs": ["{options.target-dir}"],
+      "options": {
+        "target-dir": "dist/target/aioptim"
+      },
+      "configurations": {
+        "production": { "release": true }
+      }
+    }
+  },
+  "tags": []
+}

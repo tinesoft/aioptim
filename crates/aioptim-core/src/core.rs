@@ -1,0 +1,206 @@
+//! The facade the front ends use: scan the stores, then ask for findings or sources.
+
+use std::path::{Path, PathBuf};
+
+use chrono::{DateTime, Utc};
+use rayon::prelude::*;
+use serde::Serialize;
+
+use crate::adapters::{self, Adapter, AdapterWarning, ReadFile, StoreFile};
+use crate::config::Config;
+use crate::db::{Db, Stamp};
+use crate::findings::{self, Filter, Report};
+use crate::model::{Event, HarnessId, Session, Tier};
+use crate::prices::Prices;
+use crate::rules;
+use crate::{Env, Result};
+
+/// Store files read so far, and in all.
+#[derive(Debug, Clone, Copy)]
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScanSummary {
+    /// Store files found.
+    pub files: usize,
+    /// Those that were new or changed.
+    pub read: usize,
+}
+
+/// One harness, as `aioptim sources` lists it.
+#[derive(Debug, Clone, Serialize)]
+pub struct SourceReport {
+    pub harness: HarnessId,
+    pub name: &'static str,
+    pub tier: Tier,
+    /// Whether this version can read it.
+    pub supported: bool,
+    /// Where its sessions are, for the stores that exist.
+    pub stores: Vec<PathBuf>,
+    /// Sessions measured so far, including those the harness has deleted since.
+    pub sessions: u64,
+    pub problems: Vec<String>,
+}
+
+pub struct Aioptim {
+    env: Env,
+    db: Db,
+    config: Config,
+    prices: Prices,
+}
+
+/// Store files parsed at once: enough to keep every core busy, few enough to fit in memory.
+const BATCH: usize = 64;
+/// A longer gap between two events is time nobody was working.
+const MAX_STEP_MS: i64 = 30 * 60_000;
+
+impl Aioptim {
+    pub fn open(env: Env) -> Result<Aioptim> {
+        let config = Config::read(&env);
+        let mut prices = Prices::read(&env);
+        prices.override_with(&config.prices);
+        Ok(Aioptim {
+            db: Db::open(&env.data_dir())?,
+            config,
+            prices,
+            env,
+        })
+    }
+
+    pub fn env(&self) -> &Env {
+        &self.env
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn prices(&self) -> &Prices {
+        &self.prices
+    }
+
+    /// Reads the store files that are new or changed since the last scan.
+    pub fn scan(&mut self, on_progress: &mut dyn FnMut(Progress)) -> Result<ScanSummary> {
+        let known = self.db.stamps()?;
+        let mut files = 0;
+        let mut changed: Vec<(&'static dyn Adapter, StoreFile, Stamp)> = vec![];
+        for adapter in adapters::registry() {
+            for file in adapter.discover(&self.env) {
+                files += 1;
+                match Stamp::of(&file.path) {
+                    Some(stamp) if known.get(&file.path) != Some(&stamp) => {
+                        changed.push((*adapter, file, stamp));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // Oldest first, so a copied session is measured after the one it was copied from.
+        changed.sort_by(|a, b| (a.2.mtime, &a.1.path).cmp(&(b.2.mtime, &b.1.path)));
+        let total = changed.len();
+        let mut done = 0;
+        on_progress(Progress { done, total });
+        for batch in changed.chunks(BATCH) {
+            let read: Vec<ReadFile> = batch
+                .par_iter()
+                .map(|(adapter, file, _)| adapter.read(file))
+                .collect();
+            self.db.transaction(|w| {
+                for ((adapter, file, stamp), read) in batch.iter().zip(read) {
+                    let problem = read.warnings.first().map(problem);
+                    let id = w.file(adapter.harness(), file, *stamp, problem.as_deref())?;
+                    for mut session in read.sessions {
+                        w.drop_copied(&mut session)?;
+                        if !session.events.iter().any(|e| matches!(e, Event::Call(_))) {
+                            continue;
+                        }
+                        let hits = rules::detect(&session);
+                        let project = project_name(&session);
+                        w.session(id, &session, &project, active_ms(&session), &hits)?;
+                    }
+                }
+                Ok(())
+            })?;
+            done += batch.len();
+            on_progress(Progress { done, total });
+        }
+        Ok(ScanSummary { files, read: total })
+    }
+
+    /// What to change, by project, most valuable first.
+    pub fn findings(&self, filter: &Filter) -> Result<Report> {
+        findings::report(&self.db, &self.config, &self.prices, filter)
+    }
+
+    /// Every harness, and what is known of it.
+    pub fn sources(&self) -> Result<Vec<SourceReport>> {
+        HarnessId::all()
+            .iter()
+            .map(|h| {
+                let adapter = adapters::adapter(h.id);
+                let (sessions, problems) = self.db.counts(h.id)?;
+                Ok(SourceReport {
+                    harness: h.id,
+                    name: h.name,
+                    tier: h.tier,
+                    supported: adapter.is_some(),
+                    stores: adapter
+                        .map(|a| a.stores(&self.env))
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|p| p.is_dir())
+                        .collect(),
+                    sessions,
+                    problems,
+                })
+            })
+            .collect()
+    }
+}
+
+fn problem(warning: &AdapterWarning) -> String {
+    match warning {
+        AdapterWarning::ParseErrors { count, first } => {
+            let s = if *count == 1 { "" } else { "s" };
+            format!("{count} unreadable record{s} ({first})")
+        }
+        AdapterWarning::StoreUnreadable { why, .. } => format!("not readable: {why}"),
+    }
+}
+
+/// The project a session belongs to; empty when none is recorded. A worktree that Claude Code
+/// made belongs to the repo it was made from.
+fn project_name(session: &Session) -> String {
+    let Some(project) = session.project.as_deref() else {
+        return String::new();
+    };
+    repo_of_worktree(project).display().to_string()
+}
+
+fn repo_of_worktree(path: &Path) -> &Path {
+    path.ancestors()
+        .find(|a| a.ends_with(".claude/worktrees"))
+        .and_then(|a| a.parent()?.parent())
+        .unwrap_or(path)
+}
+
+/// The time the model and its tools worked. The wait for the user's next message doesn't count.
+fn active_ms(session: &Session) -> u64 {
+    let mut total = 0;
+    let mut last: Option<DateTime<Utc>> = None;
+    for event in &session.events {
+        let Some(ts) = event.ts() else { continue };
+        if let (Some(before), false) = (last, matches!(event, Event::Prompt { .. })) {
+            let step = (ts - before).num_milliseconds();
+            if (0..=MAX_STEP_MS).contains(&step) {
+                total += step as u64;
+            }
+        }
+        // Tools can run side by side and end out of order.
+        last = last.max(Some(ts));
+    }
+    total
+}

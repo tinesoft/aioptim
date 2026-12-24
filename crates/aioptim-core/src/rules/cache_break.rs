@@ -1,0 +1,77 @@
+//! Cache break: most of the cached context is written again although the cache had not expired.
+
+use std::collections::BTreeMap;
+
+use super::{Hit, RuleId, Timeline, Waste};
+use crate::model::{Call, Event};
+
+/// A smaller context is cheap to write again.
+const MIN_CONTEXT: u64 = 20_000;
+/// How long the providers keep an unused cache.
+const SHORT_CACHE_SECS: i64 = 5 * 60;
+const LONG_CACHE_SECS: i64 = 60 * 60;
+
+pub(super) const MODEL_CHANGE: &str = "model change";
+pub(super) const NO_CAUSE: &str = "no recorded cause";
+
+pub(super) fn detect(t: &Timeline) -> Vec<Hit> {
+    let mut found: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+    let mut last: Option<&Call> = None;
+    for event in t.events {
+        match event {
+            Event::Compaction { .. } => last = None,
+            Event::Call(call) => {
+                if let Some((cause, tokens)) = last.and_then(|before| lost(before, call)) {
+                    let (count, sum) = found.entry(cause).or_default();
+                    *count += 1;
+                    *sum += tokens;
+                }
+                if call.usage.is_some() {
+                    last = Some(call);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+        .into_iter()
+        .map(|(cause, (count, tokens))| Hit {
+            rule: RuleId::CacheBreak,
+            subject: cause.to_owned(),
+            count,
+            waste: Waste {
+                rewritten: tokens,
+                ..Waste::default()
+            },
+            ms: 0,
+            label: format!("{count}×, {}k tokens written again", tokens / 1000),
+            detail: None,
+        })
+        .collect()
+}
+
+/// Why and how much of `before`'s context `call` had to write again.
+fn lost(before: &Call, call: &Call) -> Option<(&'static str, u64)> {
+    let (a, b) = (before.usage?, call.usage?);
+    let context = a.context();
+    if context < MIN_CONTEXT || b.cache_read * 2 >= context {
+        return None;
+    }
+    // Without times there is no telling a break from an expired cache.
+    let idle = (call.ts? - before.ts?).num_seconds();
+    let kept = if a.cache_write_1h > 0 {
+        LONG_CACHE_SECS
+    } else {
+        SHORT_CACHE_SECS
+    };
+    if idle > kept {
+        return None;
+    }
+    let tokens = (context - b.cache_read).min(b.cache_write + b.cache_write_1h);
+    let cause = if before.model == call.model {
+        NO_CAUSE
+    } else {
+        MODEL_CHANGE
+    };
+    (tokens > 0).then_some((cause, tokens))
+}

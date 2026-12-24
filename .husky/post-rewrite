@@ -1,0 +1,3 @@
+# A rebase that changes pnpm-lock.yaml reinstalls the dependencies (an amend never does).
+[ "$1" = rebase ] || exit 0
+sh tools/scripts/install-if-lockfile-changed.sh ORIG_HEAD HEAD
