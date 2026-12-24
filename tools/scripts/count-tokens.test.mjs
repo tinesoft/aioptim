@@ -634,3 +634,48 @@ test('antigravity: an answer, its failed attempt and a summary each have tokens'
         ],
     );
 });
+
+test('grok: each turn has its sum, and a fork leaves out the ones it copied', () => {
+    const turn = (at, name) =>
+        JSON.stringify({
+            params: {
+                update: {
+                    sessionUpdate: 'turn_completed',
+                    prompt_id: 'p',
+                    usage: {
+                        modelUsage: {
+                            [name]: {
+                                inputTokens: 10,
+                                cachedReadTokens: 4,
+                                cacheCreationTokens: 1,
+                                outputTokens: 2,
+                                reasoningTokens: 1,
+                            },
+                        },
+                    },
+                },
+                _meta: { agentTimestampMs: at },
+            },
+        });
+    const text = [turn(1000, 'grok-4.6'), turn(9000, 'grok-4.7-build')].join(
+        '\n',
+    );
+    const read = (about) => [
+        ...HARNESSES.grok.read(text, '', JSON.stringify(about)).responses,
+    ];
+    assert.equal(read({}).length, 2);
+    assert.equal(read({ session_kind: 'subagent' }).length, 0);
+    assert.deepEqual(
+        read({ forked_at: '1970-01-01T00:00:05Z' }).map(([, r]) => r),
+        [
+            {
+                model: 'grok-4.7',
+                calls: 0,
+                input: 5,
+                output: 2,
+                cache_read: 4,
+                cache_write: 1,
+            },
+        ],
+    );
+});

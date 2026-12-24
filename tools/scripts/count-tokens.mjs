@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode, copilot-cli, antigravity)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode, copilot-cli, antigravity, grok)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -1207,6 +1207,54 @@ export const HARNESSES = {
                     cache_read,
                     cache_write: 0,
                 });
+            return { responses, own: null };
+        },
+    },
+    grok: {
+        // The adapter adds up `usage.json`. This adds up the end of each turn in the updates, which says
+        // the same. A subagent's tokens are in the turn that started it.
+        files() {
+            const root = path.join(
+                process.env.GROK_HOME ?? path.join(homedir(), '.grok'),
+                'sessions',
+            );
+            if (!existsSync(root)) return [];
+            return readdirSync(root, { recursive: true })
+                .filter((f) => path.basename(f) === 'updates.jsonl')
+                .map((f) => path.join(root, f));
+        },
+        session: (file) => path.basename(path.dirname(file)),
+        beside: (file) =>
+            ['summary.json', 'usage.json', 'events.jsonl'].map((f) =>
+                path.join(path.dirname(file), f),
+            ),
+        read(text, file, about = '') {
+            const summary = JSON.parse(about || '{}');
+            const responses = new Map();
+            if (summary.session_kind?.startsWith('subagent'))
+                return { responses, own: null };
+            const forked = Date.parse(summary.forked_at ?? '1970-01-01');
+            for (const line of text.split('\n')) {
+                if (!line.includes('"turn_completed"')) continue;
+                const { params } = JSON.parse(line);
+                const at = params._meta?.agentTimestampMs;
+                const { usage, prompt_id } = params.update;
+                if (!usage || at <= forked) continue;
+                const each = Object.entries(usage.modelUsage ?? {});
+                if (!each.length) each.push([usage.primaryModelId, usage]);
+                for (const [name, u] of each) {
+                    const cache_read = u.cachedReadTokens ?? 0;
+                    const cache_write = u.cacheCreationTokens ?? 0;
+                    responses.set(`${prompt_id} ${at} ${name}`, {
+                        model: name.replace(/^(grok-\d.*)-build$/, '$1'),
+                        calls: 0,
+                        input: u.inputTokens - cache_read - cache_write,
+                        output: u.outputTokens ?? 0,
+                        cache_read,
+                        cache_write,
+                    });
+                }
+            }
             return { responses, own: null };
         },
     },
