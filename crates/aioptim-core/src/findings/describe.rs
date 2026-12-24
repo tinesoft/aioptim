@@ -277,12 +277,14 @@ pub(super) fn fix(hit: &Hit, scope: &Scope, seen: &[Seen]) -> Option<Fix> {
                  what you already read."
             ),
         ),
-        RuleId::LongSearch => line(
+        RuleId::LongSearch => Fix::new(
             FixKind::Pointer,
-            "Name the folder the sessions end up in. Add what it is for.",
-            PLACES,
-            format!("Look in `{subject}/` before you search the whole repo."),
-        ),
+            format!(
+                "Look at what `{subject}/` holds. Under “{PLACES}”, add a line that says what it \
+                 is for, and when to look there first."
+            ),
+        )
+        .target(file.unwrap_or("AGENTS.md")),
         RuleId::EditRevert => Fix::new(
             FixKind::Pointer,
             format!(

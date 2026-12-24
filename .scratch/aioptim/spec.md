@@ -97,7 +97,7 @@ There are 28 offline rules in four groups, plus four judgements only the LLM ret
 
 | Rule | Fires when | Usual fix |
 | --- | --- | --- |
-| Long search | 15+ search and read calls come before the first edit, ending in the same folder each time | Pointer |
+| Long search | 15+ search and read calls come before the first edit, ending in the same folder each time | Pointer, as a brief: aioptim can’t know what the folder is for |
 | Retry loop | The same command fails 3+ times with the same error | Check or script |
 | Edit and revert | A file goes back to an earlier version 2+ times in a session (always “possible”) | Pointer to the constraint |
 | Empty search | 5+ searches in a session find nothing before the first edit | Pointer |

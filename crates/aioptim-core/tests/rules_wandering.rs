@@ -30,6 +30,10 @@ fn fifteen_calls_before_the_first_edit_in_the_same_folder_are_a_finding() {
     assert_eq!(f.evidence[0].label, "15 calls before the first edit");
     assert_eq!(f.fix.kind, FixKind::Pointer);
     assert!(f.saving.tokens.unwrap() > 0);
+    // Nobody but a reader of the folder can say what it is for, so no line is written.
+    assert!(f.fix.edits.is_empty() && f.fix.diff.is_empty());
+    let brief = f.fix.brief.unwrap();
+    assert!(brief.contains("what it is for"), "{brief}");
 }
 
 #[test]
