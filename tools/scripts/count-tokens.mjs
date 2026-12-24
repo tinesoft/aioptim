@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -422,6 +422,54 @@ export const HARNESSES = {
         session: (file) => path.basename(path.dirname(file)),
         // Its extension counted the cached tokens in the input.
         read: (text, file) => readTask(text, taskHistory(file), true),
+    },
+    zed: {
+        files: () =>
+            [
+                path.join(
+                    process.env.FLATPAK_XDG_DATA_HOME ??
+                        process.env.XDG_DATA_HOME ??
+                        path.join(homedir(), '.local', 'share'),
+                    'zed',
+                ),
+                path.join(homedir(), 'Library', 'Application Support', 'Zed'),
+                path.join(process.env.LOCALAPPDATA ?? homedir(), 'Zed'),
+            ]
+                .map((root) => path.join(root, 'threads', 'threads.db'))
+                .filter((f) => existsSync(f)),
+        // A thread has one sum for all its calls, and only says how many there were by its messages.
+        database: (db) =>
+            db
+                .prepare('SELECT id, data_type, data FROM threads')
+                .all()
+                .map(({ id, data_type, data }) => {
+                    const json =
+                        data_type === 'zstd' ? zstdDecompressSync(data) : data;
+                    const thread = JSON.parse(
+                        Buffer.from(json).toString('utf8'),
+                    );
+                    const u = thread.cumulative_token_usage ?? {};
+                    const sum = {
+                        model: thread.model?.model ?? '',
+                        calls: 0,
+                        input: u.input_tokens ?? 0,
+                        output: u.output_tokens ?? 0,
+                        cache_read: u.cache_read_input_tokens ?? 0,
+                        cache_write: u.cache_creation_input_tokens ?? 0,
+                    };
+                    const some =
+                        sum.input +
+                            sum.output +
+                            sum.cache_read +
+                            sum.cache_write >
+                        0;
+                    return {
+                        id,
+                        session: id,
+                        responses: new Map(some ? [[id, sum]] : []),
+                        own: null,
+                    };
+                }),
     },
     goose: {
         files() {

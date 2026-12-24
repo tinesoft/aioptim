@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { zstdCompressSync } from 'node:zlib';
 import { HARNESSES, compare, readTalk, readTask } from './count-tokens.mjs';
 
 const response = (id, output, model = 'claude-opus-5-6') =>
@@ -276,5 +277,32 @@ test('goose: each call is in the ledger, and an older session has a sum', () => 
         cache_write: 10,
     });
     assert.deepEqual(inputs(old), [['glm-5', 0, 1]]);
+    db.close();
+});
+
+test('zed: a thread has one sum, compressed or not', () => {
+    const db = new DatabaseSync(':memory:');
+    const thread = JSON.stringify({
+        model: { provider: 'anthropic', model: 'claude-opus-5-6' },
+        cumulative_token_usage: {
+            input_tokens: 1,
+            output_tokens: 2,
+            cache_read_input_tokens: 10,
+        },
+    });
+    db.exec('CREATE TABLE threads (id, data_type, data)');
+    const insert = db.prepare('INSERT INTO threads VALUES (?, ?, ?)');
+    insert.run('a', 'zstd', zstdCompressSync(thread));
+    insert.run('b', 'json', Buffer.from(thread));
+    const sum = {
+        model: 'claude-opus-5-6',
+        calls: 0,
+        input: 1,
+        output: 2,
+        cache_read: 10,
+        cache_write: 0,
+    };
+    for (const { responses } of HARNESSES.zed.database(db))
+        assert.deepEqual([...responses.values()], [sum]);
     db.close();
 });

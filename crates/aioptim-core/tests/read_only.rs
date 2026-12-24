@@ -11,6 +11,7 @@ use common::goose::{self, Recipe};
 use common::opencode::{database, open, root, Chat};
 use common::rollout::Rollout;
 use common::task::{extension, Kind, Task};
+use common::zed::{self, Thread};
 use common::{output, snapshot, Machine};
 use serde_json::json;
 
@@ -86,6 +87,14 @@ fn stores_and_projects_stay_untouched() {
         }
         recipe.calls(1).save(&goose);
     }
+    let zed = zed::database(home);
+    for id in ["a", "b"] {
+        let mut thread = Thread::new(id, &m.project());
+        for _ in 0..3 {
+            thread.read("shop/g.rs", &output(5000));
+        }
+        thread.calls(1).save(&zed, "zstd");
+    }
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -103,7 +112,8 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Opc,
             HarnessId::Kil,
             HarnessId::Gse,
-            HarnessId::Cln
+            HarnessId::Cln,
+            HarnessId::Zed
         ]
     );
     assert!(before == after, "something under the home changed");

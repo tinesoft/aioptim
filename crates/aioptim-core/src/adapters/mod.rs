@@ -20,6 +20,7 @@ mod kilo_code;
 mod opencode;
 mod snapshot;
 mod tasks;
+mod zed;
 
 pub(crate) use snapshot::sweep;
 use snapshot::{sidecar, Snapshot};
@@ -145,6 +146,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &kilo_code::KiloCode,
     &cline::Cline,
     &goose::Goose,
+    &zed::Zed,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

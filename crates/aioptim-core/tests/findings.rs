@@ -318,7 +318,8 @@ fn sources_list_every_harness() {
             "opencode",
             "Kilo Code",
             "goose",
-            "Cline"
+            "Cline",
+            "Zed"
         ]
     );
 }

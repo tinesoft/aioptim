@@ -237,3 +237,23 @@ To get realistic JSON, either:
 - Any stable schema for `tool_results[].output` (for example, whether `edit_file` always
   includes a diff).
 - Per-message timestamps: they do not exist.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 12, from the source at `51241d4`. **Not checked on a real session.**
+
+- **Tokens.** `cumulative_token_usage` in the thread: one sum for every call, also those of messages
+  the user took back. `input_tokens` leaves out the cached tokens. `request_token_usage` has the last
+  call after each prompt only, so aioptim doesn't use it.
+- **Model.** Only the last one chosen, `model.model`; the sum counts for that one.
+- **Times.** None but those of the thread.
+- **Version.** `0.3.0`. aioptim reports threads of another version and skips them.
+- **Project.** `folder_paths` is sorted by name, and `folder_paths_order` has the place of each.
+- **Paths** start with the name of the folder: `shop/src/a.rs` for `/code/shop/src/a.rs`.
+- **Exit code.** Only in the text: `Command "…" failed with exit code N.` The result isn't marked as an
+  error.
+- **Refusals.** An error with `denied by user` or `cancelled by user`, or `The user stopped this
+  command`.
+- **Read ranges.** `start_line` and `end_line`. A long file without them gives an outline that starts
+  with `SUCCESS: File outline retrieved`, which shows none of its lines.
+- **MCP tools** aren't marked, so they count as other tools.

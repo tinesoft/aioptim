@@ -66,7 +66,7 @@ harnesses! {
     Vib "vib" "Vibe" Behaviour,
     Kir "kir" "Kiro" Behaviour,
     Agy "agy" "Antigravity" Behaviour,
-    Zed "zed" "Zed" Behaviour,
+    Zed "zed" "Zed" Tokens,
     Dvn "dvn" "Devin" Behaviour,
     Aid "aid" "Aider" Behaviour,
 }

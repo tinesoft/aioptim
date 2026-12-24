@@ -7,6 +7,7 @@ pub mod opencode;
 pub mod rollout;
 pub mod task;
 pub mod transcript;
+pub mod zed;
 
 use std::path::{Path, PathBuf};
 
