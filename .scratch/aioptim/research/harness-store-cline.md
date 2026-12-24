@@ -263,3 +263,42 @@ and run the extension once with `cline.rollout.bundleOverride` set to `legacy`, 
 - Whether `system_prompt` is always persisted in the messages file (it is optional), so branch recovery for store C is best-effort.
 - A JetBrains plugin build that runs the next bundle. The SDK source references a JetBrains `source`, but the JetBrains plugin itself is not in this repo.
 - Any schema version marker for the legacy JSON files (there is none).
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 10, from the source at `9989d14` and, for the older extension, `7761370`.
+**Not checked on a real session.**
+
+Sessions (store C), `sessions/<id>/<id>.messages.json`:
+
+- **Tokens.** `metrics` on each assistant message. `inputTokens` counts the cached tokens too, so the
+  fresh input is what is left without `cacheReadTokens` and `cacheWriteTokens`.
+- **Compaction** removes messages with their tokens. The first message then has
+  `metadata{kind: "compaction", usageBefore}`: the sum of what was removed, for all models together. A
+  fork made after that copies the sum, and aioptim then counts it twice.
+- **Model.** `modelInfo.id` on the message, or `model` in the manifest.
+- **Forks** keep the time and tokens of a message, so aioptim knows a response by those.
+- **Subagents.** `<agent>.messages.json` in the folder of the parent, without a manifest.
+- **Imports.** The manifest has `metadata.importedFrom`; aioptim skips the session.
+- **Results.** `read_files`, `run_commands` and others give one `{query, result, error, success}` for
+  each thing asked for, as JSON. A failed command has the error `Command exited with code N`.
+- **Refusals.** An error that ends with `NOT a tool or system failure. Clarify with user before
+  proceeding.`
+- **Times.** Each message has one. A result's can include the wait for the user to allow the tool, and
+  `duration` is in the type of a result but never written, so slow commands aren't found.
+- **Read ranges.** `start_line` and `end_line`; a cut result says `[Showing lines a-b of N. …]`.
+- **MCP tools** are named `server__tool`.
+
+Older tasks (stores A and B), `tasks/<id>/`:
+
+- **Tokens.** `ui_messages.json`, `say: "api_req_started"`, whose text is JSON. `tokensIn` leaves out the
+  cached tokens. `deleted_api_reqs` and `subagent_usage` are sums, of what the user took back and of a
+  subagent's calls.
+- **Model.** `modelInfo.modelId` on the assistant message.
+- **Project.** In the environment details, `# Current Working Directory (…) Files`, or
+  `cwdOnTaskInitialization` in `state/taskHistory.json`.
+- **Errors.** Only in the text: `The tool execution failed with the following error:`, `The user denied
+  this operation.`, `Command failed with exit code N.` Older versions don't give the exit code.
+- **Tools** can be written as XML in the text of the answer, and their results as text.
+- **Times.** As for sessions.
+- **Read ranges.** `start_line` and `end_line`; a cut result says `(Showing lines a-b of N total. …)`.

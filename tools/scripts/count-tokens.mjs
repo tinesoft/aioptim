@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -118,6 +118,48 @@ const taskHistory = (file) =>
             'utf8',
         ),
     );
+
+/** What Cline says about the session of a messages file. */
+const manifest = (file) => {
+    const dir = path.dirname(file);
+    const about = path.join(dir, `${path.basename(dir)}.json`);
+    return existsSync(about) ? JSON.parse(readFileSync(about, 'utf8')) : {};
+};
+
+/** The tokens in a session of Cline's CLI, where `model` is the one it started with. */
+export function readTalk(text, model = '') {
+    const responses = new Map();
+    const add = (id, calls, u) => {
+        const cache_read = u?.cacheReadTokens ?? 0;
+        const cache_write = u?.cacheWriteTokens ?? 0;
+        const tokens = {
+            // It counts the cached tokens in the input.
+            input: Math.max(
+                (u?.inputTokens ?? 0) - cache_read - cache_write,
+                0,
+            ),
+            output: u?.outputTokens ?? 0,
+            cache_read,
+            cache_write,
+        };
+        if (Object.values(tokens).some((v) => v > 0))
+            responses.set(`${id} ${JSON.stringify(tokens)}`, {
+                model,
+                calls,
+                ...tokens,
+            });
+    };
+    for (const { role, ts, metadata, metrics, modelInfo } of JSON.parse(text)
+        .messages) {
+        // What a compaction removed, as one sum.
+        if (metadata?.kind === 'compaction')
+            add(`sum ${ts}`, 0, metadata.usageBefore);
+        if (role !== 'assistant') continue;
+        model = modelInfo?.id ?? model;
+        add(ts, 1, metrics);
+    }
+    return { responses, own: null };
+}
 
 /** opencode's store, or that of a harness built from its code. */
 const opencodeStore = (folder, variable, names) => ({
@@ -380,6 +422,37 @@ export const HARNESSES = {
         session: (file) => path.basename(path.dirname(file)),
         // Its extension counted the cached tokens in the input.
         read: (text, file) => readTask(text, taskHistory(file), true),
+    },
+    cline: {
+        files() {
+            const data =
+                process.env.CLINE_DATA_DIR ??
+                path.join(
+                    process.env.CLINE_DIR ?? path.join(homedir(), '.cline'),
+                    'data',
+                );
+            const sessions =
+                process.env.CLINE_SESSION_DATA_DIR ??
+                path.join(data, 'sessions');
+            const messages = existsSync(sessions)
+                ? readdirSync(sessions, { recursive: true })
+                      .filter((f) => f.endsWith('.messages.json'))
+                      .map((f) => path.join(sessions, f))
+                      .filter((f) => !manifest(f).metadata?.importedFrom)
+                : [];
+            const roots = [
+                ...extensions('saoudrizwan.claude-dev'),
+                ...extensions('saoudrizwan.cline-nightly'),
+                data,
+            ];
+            return [...messages, ...taskFiles(roots)];
+        },
+        // A subagent is in the folder of its parent.
+        session: (file) => path.basename(path.dirname(file)),
+        read: (text, file) =>
+            file.endsWith('ui_messages.json')
+                ? readTask(text, taskHistory(file), false)
+                : readTalk(text, manifest(file).model),
     },
 };
 

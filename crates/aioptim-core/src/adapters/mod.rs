@@ -12,6 +12,7 @@ use crate::model::{HarnessId, Session};
 use crate::Env;
 
 mod claude_code;
+mod cline;
 mod codex;
 mod common;
 mod kilo_code;
@@ -141,6 +142,7 @@ static REGISTRY: &[&dyn Adapter] = &[
     &codex::Codex,
     &opencode::OPENCODE,
     &kilo_code::KiloCode,
+    &cline::Cline,
 ];
 
 pub(crate) fn registry() -> &'static [&'static dyn Adapter] {

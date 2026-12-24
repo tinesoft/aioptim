@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { HARNESSES, compare, readTask } from './count-tokens.mjs';
+import { HARNESSES, compare, readTalk, readTask } from './count-tokens.mjs';
 
 const response = (id, output, model = 'claude-opus-5-6') =>
     JSON.stringify({
@@ -214,4 +214,37 @@ test('a task: a request takes the model of its answer, and a sum is no call', ()
         ['glm-5', 1, 16],
         ['glm-5', 0, 100],
     ]);
+});
+
+test('cline: cached input is not fresh, and what a compaction removed is counted', () => {
+    const usage = (input) => ({
+        inputTokens: input,
+        outputTokens: 1,
+        cacheReadTokens: 10,
+        cacheWriteTokens: 5,
+    });
+    const text = JSON.stringify({
+        messages: [
+            {
+                role: 'user',
+                ts: 1,
+                metadata: { kind: 'compaction', usageBefore: usage(115) },
+            },
+            {
+                role: 'assistant',
+                ts: 2,
+                metrics: usage(16),
+                modelInfo: { id: 'glm-5' },
+            },
+            { role: 'assistant', ts: 3 },
+        ],
+    });
+    const all = [...readTalk(text, 'kimi-k3').responses.values()];
+    assert.deepEqual(
+        all.map(({ model, calls, input }) => [model, calls, input]),
+        [
+            ['kimi-k3', 0, 100],
+            ['glm-5', 1, 1],
+        ],
+    );
 });

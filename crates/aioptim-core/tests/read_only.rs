@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use aioptim_core::{HarnessId, RuleId};
+use common::cline::Talk;
 use common::opencode::{database, open, root, Chat};
 use common::rollout::Rollout;
 use common::task::{extension, Kind, Task};
@@ -67,6 +68,15 @@ fn stores_and_projects_stay_untouched() {
     }
     chat.calls(1).save_v1(&kilo);
     task.calls(1).save(&extension(home, "kilocode.kilo-code"));
+    // Cline: a session of its CLI, and an older task.
+    let mut talk = Talk::new("s1", &m.project());
+    let mut task = Task::new(Kind::Cline, true, "t1", &m.project());
+    for _ in 0..3 {
+        talk.read(json!([{"path": "e.rs"}]), &[&output(5000)]);
+        task.tool("read_file", json!({"path": "e.rs"}), &output(5000));
+    }
+    talk.calls(1).save(&home.join(".cline/data"));
+    task.calls(1).save(&home.join(".cline/data"));
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -82,7 +92,8 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Cla,
             HarnessId::Cdx,
             HarnessId::Opc,
-            HarnessId::Kil
+            HarnessId::Kil,
+            HarnessId::Cln
         ]
     );
     assert!(before == after, "something under the home changed");
