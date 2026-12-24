@@ -1,11 +1,11 @@
 //! What to change, as data: enough to show it, apply it and undo it, or to brief a coding agent.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::model::estimate_tokens;
 use crate::redact::redact;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FixKind {
     /// A hook, script, lint rule or CI job.
@@ -177,11 +177,16 @@ impl Fix {
         }
     }
 
+    /// The changes of `edits`, as lines to show.
+    pub(crate) fn lines(&self) -> Vec<LineChange> {
+        self.edits.iter().flat_map(|e| e.change.lines()).collect()
+    }
+
     /// Fills what follows from the rest. A change whose text had to be redacted can't be
     /// written: it would put the redaction in the user's file.
     pub(crate) fn finish(mut self, title: &str, why: &str) -> Fix {
         if !self.edits.is_empty() {
-            self.diff = self.edits.iter().flat_map(|e| e.change.lines()).collect();
+            self.diff = self.lines();
         }
         let mut secret = self.edits.iter().any(|e| {
             serde_json::to_string(e).is_ok_and(|text| matches!(redact(&text), t if *t != *text))

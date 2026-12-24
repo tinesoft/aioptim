@@ -8,6 +8,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::adapters::{self, Opened, StoreFile};
+use crate::apply::Backups;
 use crate::config::Config;
 use crate::db::{finding_hash, Db, SessionRow};
 use crate::facts::Fact;
@@ -19,9 +20,11 @@ use crate::rules::{self, Group, Hit, RuleId, Waste};
 use crate::{Env, Result};
 
 mod describe;
+mod measure;
 mod setup_rules;
 
-use describe::{describe, fix};
+use describe::{describe, fix, stronger};
+pub use measure::{AppliedFix, FixResult};
 
 /// Which sessions to look at.
 #[derive(Debug, Clone, Default)]
@@ -112,7 +115,17 @@ pub struct Finding {
     pub impact: Impact,
     pub saving: Saving,
     pub fix: Fix,
+    /// The last fix applied for it. When that one failed, `fix` is what to try next.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied: Option<AppliedFix>,
     pub evidence: Vec<Evidence>,
+}
+
+impl Finding {
+    /// Whether there is still something to do: no fix was applied, or the last one failed.
+    pub fn is_open(&self) -> bool {
+        self.applied.as_ref().is_none_or(AppliedFix::failed)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -151,10 +164,48 @@ struct Totals {
     active_ms: u64,
 }
 
-/// A project, or all of them for the user's own setup, with what the rules need to know.
-struct Scope<'a> {
+/// What every scope shares.
+struct Setting<'a> {
+    env: &'a Env,
+    db: &'a Db,
+    config: &'a Config,
+    prices: &'a Prices,
     /// See `Db::repeated_reads`.
     repeated: &'a HashMap<i64, (u64, u64)>,
+    /// The last fix applied for each finding, by the finding's id.
+    applied: HashMap<String, AppliedFix>,
+}
+
+impl<'a> Setting<'a> {
+    fn scope(
+        &'a self,
+        path: &'a str,
+        rows: &'a [&'a SessionRow],
+        global: bool,
+        min_sessions: u32,
+    ) -> Scope<'a> {
+        Scope {
+            repeated: self.repeated,
+            applied: &self.applied,
+            env: self.env,
+            db: self.db,
+            config: self.config,
+            prices: self.prices,
+            min_sessions,
+            path,
+            root: Some(Path::new(path)).filter(|p| !path.is_empty() && p.is_dir()),
+            global,
+            rows,
+            totals: Totals::of(rows, self.config, self.prices),
+        }
+    }
+}
+
+/// A project, or all of them for the user's own setup, with what the rules need to know.
+struct Scope<'a> {
+    /// See `Setting`.
+    repeated: &'a HashMap<i64, (u64, u64)>,
+    applied: &'a HashMap<String, AppliedFix>,
     env: &'a Env,
     db: &'a Db,
     config: &'a Config,
@@ -177,6 +228,30 @@ struct Said {
     fix: Fix,
 }
 
+/// Every applied fix with its result, the newest first.
+pub(crate) fn applied(
+    env: &Env,
+    db: &Db,
+    config: &Config,
+    prices: &Prices,
+) -> Result<Vec<AppliedFix>> {
+    let records = Backups::new(env).records()?;
+    let Some(oldest) = measure::oldest(&records) else {
+        return Ok(vec![]);
+    };
+    let setting = Setting {
+        env,
+        db,
+        config,
+        prices,
+        repeated: &db.repeated_reads()?,
+        applied: HashMap::new(),
+    };
+    let mut out = measure::measure(&setting, records, &db.sessions(Some(oldest))?)?;
+    out.reverse();
+    Ok(out)
+}
+
 pub(crate) fn report(
     env: &Env,
     db: &Db,
@@ -184,9 +259,30 @@ pub(crate) fn report(
     prices: &Prices,
     filter: &Filter,
 ) -> Result<Report> {
-    let rows = db.sessions(filter.since)?;
-    let rows: Vec<&SessionRow> = rows
+    let records = Backups::new(env).records()?;
+    // Applied fixes can need older sessions than the findings do.
+    let oldest = filter
+        .since
+        .map(|since| measure::oldest(&records).map_or(since, |o| o.min(since)));
+    let all = db.sessions(oldest)?;
+    let repeated = db.repeated_reads()?;
+    let mut setting = Setting {
+        env,
+        db,
+        config,
+        prices,
+        repeated: &repeated,
+        applied: HashMap::new(),
+    };
+    let applied = measure::measure(&setting, records, &all)?;
+    // The newest comes last, and replaces the ones before it.
+    setting.applied = applied
+        .into_iter()
+        .map(|a| (a.finding.clone(), a))
+        .collect();
+    let rows: Vec<&SessionRow> = all
         .iter()
+        .filter(|r| filter.since.is_none_or(|since| r.updated >= since))
         .filter(|r| filter.harnesses.is_empty() || filter.harnesses.contains(&r.harness))
         .collect();
     let mut projects: BTreeMap<&str, Vec<&SessionRow>> = BTreeMap::new();
@@ -216,20 +312,7 @@ pub(crate) fn report(
         parsed: HashMap::new(),
         read: HashMap::new(),
     };
-    let repeated = db.repeated_reads()?;
-    let scope = |path, rows, global| Scope {
-        repeated: &repeated,
-        env,
-        db,
-        config,
-        prices,
-        min_sessions: filter.min_sessions,
-        path,
-        root: Some(Path::new(path)).filter(|p| !path.is_empty() && p.is_dir()),
-        global,
-        rows,
-        totals: Totals::of(rows, config, prices),
-    };
+    let scope = |path, rows, global| setting.scope(path, rows, global, filter.min_sessions);
     let shared = in_several_projects(&rows);
     let mut out = vec![];
     for (path, rows) in &projects {
@@ -244,6 +327,7 @@ pub(crate) fn report(
     let saved = |p: &ProjectReport| {
         p.findings
             .iter()
+            .filter(|f| f.is_open())
             .filter_map(|f| f.saving.tokens)
             .sum::<u64>()
     };
@@ -335,8 +419,9 @@ impl<'a> Scope<'a> {
                 .max(f.saving.time_share.unwrap_or(0.0))
         };
         found.sort_by(|a, b| {
-            rank(b)
-                .total_cmp(&rank(a))
+            b.is_open()
+                .cmp(&a.is_open())
+                .then_with(|| rank(b).total_cmp(&rank(a)))
                 .then_with(|| b.saving.tokens.cmp(&a.saving.tokens))
                 .then_with(|| b.sessions.cmp(&a.sessions))
                 .then_with(|| a.id.cmp(&b.id))
@@ -436,13 +521,22 @@ impl<'a> Scope<'a> {
         seen: &[Seen],
         evidence: Vec<Evidence>,
     ) -> Finding {
+        let id = short_id(finding_hash(self.path, rule, subject));
+        let applied = self.applied.get(&id).cloned();
+        // A line that didn't help isn't written again.
+        let next = applied
+            .as_ref()
+            .filter(|a| a.failed() && a.is_line())
+            .and_then(|a| stronger(rule, &said, &a.files));
+        let fix = next.unwrap_or(said.fix);
         Finding {
-            id: short_id(finding_hash(self.path, rule, subject)),
+            id,
+            applied,
             rule,
             group: rule.group(),
             project: self.path.to_owned(),
             global: self.global,
-            fix: said.fix.finish(&said.title, &said.why),
+            fix: fix.finish(&said.title, &said.why),
             title: said.title,
             why: said.why,
             possible: said.possible,

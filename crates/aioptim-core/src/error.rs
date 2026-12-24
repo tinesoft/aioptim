@@ -7,6 +7,11 @@ pub enum Error {
     Database(rusqlite::Error),
     /// A price table that isn't in models.dev's format.
     Prices(String),
+    /// This file has changed since the fix or the undo was shown, so nothing was written. Get the
+    /// finding and its preview again, and show the new diff.
+    Changed(String),
+    /// The fix can't be applied or undone, and why.
+    Fix(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -17,6 +22,8 @@ impl fmt::Display for Error {
             Error::Io(e) => write!(f, "{e}"),
             Error::Database(e) => write!(f, "database: {e}"),
             Error::Prices(e) => write!(f, "prices: {e}"),
+            Error::Changed(file) => write!(f, "{file} has changed since; nothing was written"),
+            Error::Fix(why) => write!(f, "{why}"),
         }
     }
 }

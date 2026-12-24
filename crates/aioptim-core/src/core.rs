@@ -7,13 +7,15 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::adapters::{self, Adapter, AdapterWarning, ReadFile, StoreFile};
+use crate::apply::{self, Backups, Preview, UndoPreview};
 use crate::config::Config;
 use crate::db::{Db, Stamp};
-use crate::findings::{self, Filter, Report};
+use crate::findings::{self, AppliedFix, Filter, Finding, Report};
+use crate::fix::FixKind;
 use crate::model::{Event, HarnessId, Session, Tier};
 use crate::prices::Prices;
 use crate::rules::Found;
-use crate::{Env, Result};
+use crate::{Env, Error, Result};
 
 /// Store files read so far, and in all.
 #[derive(Debug, Clone, Copy)]
@@ -141,6 +143,67 @@ impl Aioptim {
     /// What to change, by project, most valuable first.
     pub fn findings(&self, filter: &Filter) -> Result<Report> {
         findings::report(&self.env, &self.db, &self.config, &self.prices, filter)
+    }
+
+    /// What the fix of a finding would write, to show before asking. Nothing is written.
+    ///
+    /// `Error::Changed` when a file isn't as it was when the finding was made: ask for the
+    /// findings again. `Error::Fix` when there is nothing aioptim can write: a habit (see
+    /// [`mark_done`]), a brief, a fix that is applied already.
+    ///
+    /// [`mark_done`]: Aioptim::mark_done
+    pub fn preview(&self, finding: &Finding) -> Result<Preview> {
+        self.not_applied(finding)?;
+        apply::preview(&self.env, finding)
+    }
+
+    /// Writes what the user confirmed. When a file has changed since the preview, nothing is
+    /// written and the error is `Error::Changed`: make a new preview and ask again.
+    pub fn apply(&self, preview: &Preview, now: DateTime<Utc>) -> Result<AppliedFix> {
+        let record = Backups::new(&self.env).apply(preview, now)?;
+        self.applied_fix(&record.id)
+    }
+
+    /// Records that the user took up a habit, to measure it like a fix. Undoing it forgets it.
+    pub fn mark_done(&self, finding: &Finding, now: DateTime<Utc>) -> Result<AppliedFix> {
+        if finding.fix.kind != FixKind::Habit {
+            return Err(Error::Fix("only a habit can be marked as done".to_owned()));
+        }
+        self.not_applied(finding)?;
+        let record = Backups::new(&self.env).habit(finding, now)?;
+        self.applied_fix(&record.id)
+    }
+
+    /// What undoing an applied fix would write, to show before asking. Edits made to a file since
+    /// the fix are kept where they can be: see [`FileDiff::later_edits`].
+    ///
+    /// [`FileDiff::later_edits`]: crate::FileDiff::later_edits
+    pub fn preview_undo(&self, fix: &str) -> Result<UndoPreview> {
+        Backups::new(&self.env).preview_undo(fix)
+    }
+
+    /// Takes back what the user confirmed, and forgets the fix. `Error::Changed` as for `apply`.
+    pub fn undo(&self, preview: &UndoPreview) -> Result<()> {
+        Backups::new(&self.env).undo(preview)
+    }
+
+    /// Every fix that was applied and not undone, with its result, the newest first.
+    pub fn applied(&self) -> Result<Vec<AppliedFix>> {
+        findings::applied(&self.env, &self.db, &self.config, &self.prices)
+    }
+
+    fn applied_fix(&self, id: &str) -> Result<AppliedFix> {
+        let found = self.applied()?.into_iter().find(|f| f.id == id);
+        found.ok_or_else(|| Error::Fix(format!("the record of {id} can't be read")))
+    }
+
+    /// An error while the last fix of this finding works, or may still turn out to.
+    fn not_applied(&self, finding: &Finding) -> Result<()> {
+        let applied = self.applied()?;
+        match applied.iter().find(|a| a.finding == finding.id) {
+            Some(a) if !a.failed() => Err(Error::Fix(format!("already applied, as {}", a.id))),
+            _ => Ok(()),
+        }
     }
 
     /// Every harness, and what is known of it.

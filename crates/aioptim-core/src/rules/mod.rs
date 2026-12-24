@@ -190,6 +190,23 @@ impl RuleId {
         self.min_sessions() == 1
     }
 
+    /// Whether it reads the setup, not what a session did: such a problem has no hits.
+    pub(crate) fn reads_setup(self) -> bool {
+        matches!(
+            self,
+            RuleId::UnusedMcp
+                | RuleId::UnusedSkill
+                | RuleId::Sprawl
+                | RuleId::Duplicate
+                | RuleId::CachedLookup
+                | RuleId::StaleLine
+                | RuleId::BareProhibition
+                | RuleId::UnreadPointer
+                | RuleId::NoGuardrail
+                | RuleId::BrokenGuardrail
+        )
+    }
+
     /// Whether the same subject is the same problem in every project, so the fix can belong to
     /// the user's own setup.
     pub(crate) fn spans_projects(self) -> bool {

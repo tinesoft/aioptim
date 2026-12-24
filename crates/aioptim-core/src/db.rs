@@ -97,6 +97,7 @@ pub(crate) struct SessionRow {
     pub root: String,
     pub project: String,
     pub path: PathBuf,
+    pub started: DateTime<Utc>,
     pub updated: DateTime<Utc>,
     pub active_ms: u64,
     pub usage: Vec<(String, u64, Usage)>,
@@ -107,6 +108,8 @@ pub(crate) struct SessionRow {
 pub(crate) struct HitRow {
     pub rule: RuleId,
     pub subject: i64,
+    /// How often it happened in the session.
+    pub count: u64,
     pub waste: Waste,
     pub ms: u64,
 }
@@ -182,7 +185,8 @@ impl Db {
     pub fn sessions(&self, since: Option<DateTime<Utc>>) -> Result<Vec<SessionRow>> {
         let since = since.map_or(i64::MIN, |t| t.timestamp_millis());
         let mut s = self.conn.prepare(
-            "SELECT s.id, s.harness, s.session, s.root, s.project, f.path, s.updated, s.active_ms
+            "SELECT s.id, s.harness, s.session, s.root, s.project, f.path, s.updated, s.active_ms,
+                s.started
              FROM sessions s JOIN files f ON f.id = s.file
              WHERE s.updated >= ?1 ORDER BY s.updated DESC, s.id",
         )?;
@@ -201,6 +205,7 @@ impl Db {
                 path: PathBuf::from(r.get::<_, String>(5)?),
                 updated: DateTime::from_timestamp_millis(r.get(6)?).unwrap_or_default(),
                 active_ms: r.get(7)?,
+                started: DateTime::from_timestamp_millis(r.get(8)?).unwrap_or_default(),
                 usage: vec![],
                 hits: vec![],
             });
@@ -226,9 +231,9 @@ impl Db {
                 ));
             }
         }
-        let mut s = self
-            .conn
-            .prepare("SELECT session, rule, subject, entered, carried, rewritten, ms FROM hits")?;
+        let mut s = self.conn.prepare(
+            "SELECT session, rule, subject, entered, carried, rewritten, ms, count FROM hits",
+        )?;
         let mut rows = s.query([])?;
         while let Some(r) = rows.next()? {
             let rule = RuleId::from_name(&r.get::<_, String>(1)?);
@@ -242,6 +247,7 @@ impl Db {
                         rewritten: r.get(5)?,
                     },
                     ms: r.get(6)?,
+                    count: r.get(7)?,
                 });
             }
         }

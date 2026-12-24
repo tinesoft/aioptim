@@ -41,7 +41,7 @@ impl Section {
 }
 
 /// Whether each line is inside a fenced block, its fences included.
-fn fences(text: &str) -> Vec<bool> {
+pub(crate) fn fences(text: &str) -> Vec<bool> {
     let mut fenced = false;
     text.lines()
         .map(|l| {

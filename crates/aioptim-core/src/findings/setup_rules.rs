@@ -1,7 +1,7 @@
 //! The rules that read the setup: agent files, add-ons, hooks and CI jobs. The sessions say how
 //! often each part of it was loaded, and which parts were used.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -27,6 +27,18 @@ const MIN_SECTION: u64 = 150;
 const MIN_NAMES: usize = 2;
 /// Lines two files must share.
 const MIN_SHARED: usize = 3;
+
+/// The subject of `Scope::repeated_reads`.
+pub(super) const REPEATED_READS: &str = "repeated reads";
+
+/// The tokens that a subagent session read again, when it read enough files that its parent read
+/// too.
+pub(super) fn reads_again(repeated: &HashMap<i64, (u64, u64)>, session: i64) -> Option<u64> {
+    /// Files both must have read whole.
+    const MIN_FILES: u64 = 3;
+    let (files, tokens) = repeated.get(&session)?;
+    (*files >= MIN_FILES).then_some(*tokens)
+}
 
 pub(super) struct SetupFinding {
     pub finding: Finding,
@@ -769,16 +781,13 @@ impl<'a> Scope<'a> {
 
     /// Subagents that read what the session that started them read too.
     pub(super) fn repeated_reads(&self) -> Result<Option<SetupFinding>> {
-        /// Files both must have read whole.
-        const MIN_FILES: u64 = 3;
         let mut seen = vec![];
         for row in self.rows {
-            let Some((_, tokens)) = self.repeated.get(&row.id).filter(|(n, _)| *n >= MIN_FILES)
-            else {
+            let Some(tokens) = reads_again(self.repeated, row.id) else {
                 continue;
             };
             let waste = Waste {
-                entered: *tokens,
+                entered: tokens,
                 ..Waste::default()
             };
             seen.push(self.seen(row, weigh(&waste, &self.prices.weights(main_model(row))), 0));
@@ -808,7 +817,7 @@ impl<'a> Scope<'a> {
             ),
         };
         Ok(Some(SetupFinding {
-            finding: self.finding(RuleId::CostlySubagent, "repeated reads", said, &seen, shown),
+            finding: self.finding(RuleId::CostlySubagent, REPEATED_READS, said, &seen, shown),
             explains: vec![],
         }))
     }

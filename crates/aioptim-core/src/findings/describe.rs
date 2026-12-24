@@ -1,8 +1,8 @@
 //! The words and the fix of a finding that comes from hits.
 
-use super::{clip, Scope, MAX_TITLE};
+use super::{clip, Said, Scope, MAX_TITLE};
 use crate::command;
-use crate::fix::{Change, Fix, FixKind};
+use crate::fix::{Change, Fix, FixKind, LineChange};
 use crate::model::HarnessId;
 use crate::redact::redact;
 use crate::rules::{Hit, RuleId};
@@ -416,4 +416,54 @@ pub(super) fn on_commit(scope: &Scope, text: &str, commands: &[String]) -> Fix {
             list.join(" and ")
         ),
     )
+}
+
+/// The check to use when a line in `files` didn't help: it can't be ignored.
+pub(super) fn stronger(rule: RuleId, said: &Said, files: &[String]) -> Option<Fix> {
+    let check = match rule {
+        RuleId::ReRead | RuleId::WholeRead => {
+            "Add a hook that runs before a file is read. For this file, it refuses a read without \
+             a line range, and says to search first."
+        }
+        RuleId::BigOutput => {
+            "Add a hook that runs before this command or tool. It refuses a call that doesn't limit \
+             its output, and says how to limit it. A script that prints only the failures does the \
+             same for a command."
+        }
+        RuleId::SlowCommand => {
+            "Add a script that runs it only on what changed, and a hook that refuses the full run \
+             and names the script."
+        }
+        RuleId::CostlySubagent => {
+            "Add a hook that runs before a subagent starts. It refuses a task that names no file or \
+             folder, and asks for what is already known."
+        }
+        RuleId::LongSearch | RuleId::UnreadPointer => {
+            "Add a hook that runs before a search, and answers the first one of a session with this \
+             pointer."
+        }
+        RuleId::SerialCalls => {
+            "Add a hook that counts the reads made one after the other, and says to read files \
+             together after the third."
+        }
+        _ => return None,
+    };
+    let line = said
+        .fix
+        .diff
+        .iter()
+        .chain(&said.fix.lines())
+        .find_map(|l| match l {
+            LineChange::Add(l) => Some(l.clone()),
+            LineChange::Remove(_) => None,
+        });
+    Some(Fix::new(
+        FixKind::Check,
+        format!(
+            "The line in {} didn't change it. {check} Then remove the line, which costs tokens in \
+             every session: “{}”",
+            files.join(" and "),
+            line.unwrap_or_default()
+        ),
+    ))
 }
