@@ -587,3 +587,50 @@ test('copilot-cli: records count each call, and before them the sums at the end'
         [row(1, 0, 0, 0), row(0, 6, 1, 4), row(0, 10, 2, 10), row(1, 5, 5, 2)],
     );
 });
+
+test('antigravity: an answer, its failed attempt and a summary each have tokens', () => {
+    // Every number here is below 128, which is one byte.
+    const num = (field, n) => Buffer.from([field << 3, n]);
+    const part = (field, ...data) => {
+        const all = Buffer.concat(data.map((d) => Buffer.from(d)));
+        const tag = (field << 3) | 2;
+        const head = tag < 128 ? [tag] : [(tag & 127) | 128, tag >> 7];
+        return Buffer.from([...head, all.length, ...all]);
+    };
+    const usage = (input, output, cached) =>
+        Buffer.concat([num(2, input), num(3, output), num(5, cached)]);
+    const failed = part(17, part(2, usage(7, 0, 0)), num(5, 1));
+    const chat = part(
+        1,
+        part(4, usage(10, 2, 30), part(11, 'r1')),
+        part(19, 'gemini-pro-default'),
+        part(21, 'Gemini 3.1 Pro (High)'),
+        failed,
+    );
+    const db = new DatabaseSync(':memory:');
+    db.exec(`CREATE TABLE gen_metadata (idx, data);
+             CREATE TABLE steps (idx, step_type, metadata)`);
+    const answer = Buffer.concat([chat, part(2, [1])]);
+    const insert = db.prepare('INSERT INTO gen_metadata VALUES (?, ?)');
+    insert.run(0, answer);
+    // The same response again.
+    insert.run(1, answer);
+    db.prepare('INSERT INTO steps VALUES (4, 23, ?)').run(
+        part(9, usage(5, 1, 0)),
+    );
+    const [{ responses }] = HARNESSES.antigravity.database(db, 'a.db');
+    assert.deepEqual(
+        [...responses.values()].map((r) => [
+            r.model,
+            r.calls,
+            r.input,
+            r.output,
+            r.cache_read,
+        ]),
+        [
+            ['gemini-3.1-pro', 1, 10, 2, 30],
+            ['gemini-3.1-pro', 0, 7, 0, 0],
+            ['gemini-3.1-pro', 0, 5, 1, 0],
+        ],
+    );
+});

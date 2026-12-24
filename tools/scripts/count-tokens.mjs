@@ -4,7 +4,7 @@
 //
 //   export AIOPTIM_HOME=$(mktemp -d)
 //   pnpm nx run aioptim:run
-//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode, copilot-cli)
+//   node tools/scripts/count-tokens.mjs claude-code     (or codex, opencode, kilo-code, cline, goose, zed, qwen, droid, continue, vibe, cursor, copilot-vscode, copilot-cli, antigravity)
 //
 // Sessions that share a response, as a fork or a resumed session does, are left out: aioptim counts
 // the copy once, and the harness's own totals can cover both. So are files that changed since the scan.
@@ -270,6 +270,58 @@ const kiloDatabase = opencodeStore(
  * the same for each session, with its `id`, from an open copy of the file. A harness with both kinds
  * of store has all three.
  */
+/** The numbers that follow each other in `bytes`, as protobuf writes them. */
+function varints(bytes = Buffer.alloc(0)) {
+    const out = [];
+    let value = 0n;
+    let shift = 0n;
+    for (const byte of bytes) {
+        value |= BigInt(byte & 0x7f) << shift;
+        shift += 7n;
+        if (byte < 0x80) {
+            out.push(value);
+            value = shift = 0n;
+        }
+    }
+    return out;
+}
+
+/** The fields of a protobuf message: the number of each, with its values. */
+export function protobuf(bytes) {
+    const data = Buffer.from(bytes);
+    const fields = new Map();
+    let at = 0;
+    const next = () => {
+        const from = at;
+        while (data[at] >= 0x80) at++;
+        return varints(data.subarray(from, ++at))[0];
+    };
+    while (at < data.length) {
+        const tag = Number(next());
+        const type = tag & 7;
+        let value;
+        if (type === 0) value = next();
+        else {
+            const length = type === 2 ? Number(next()) : { 1: 8, 5: 4 }[type];
+            if (length === undefined) throw new Error('no protobuf message');
+            value = data.subarray(at, (at += length));
+        }
+        fields.set(tag >> 3, [...(fields.get(tag >> 3) ?? []), value]);
+    }
+    return fields;
+}
+
+/** A model without how much it thinks; from the name people see when its id is an internal one. */
+function geminiModel(id, shown) {
+    let name = id;
+    if (!id || /^MODEL_|-default$/.test(id)) {
+        name = shown.startsWith('MODEL_') ? '' : shown;
+        name = name.split('(')[0].trim().toLowerCase().replaceAll(' ', '-');
+        if (name.startsWith('claude')) name = name.replaceAll('.', '-');
+    }
+    return name.replace(/-(high|medium|low|agent|thinking)$/, '');
+}
+
 export const HARNESSES = {
     'claude-code': {
         files() {
@@ -634,6 +686,78 @@ export const HARNESSES = {
                         });
             }
             return { responses, own: null };
+        },
+    },
+    antigravity: {
+        files: () =>
+            ['-cli', '', '-ide', '-acp']
+                .map((app) =>
+                    path.join(
+                        homedir(),
+                        '.gemini',
+                        `antigravity${app}`,
+                        'conversations',
+                    ),
+                )
+                .filter((dir) => existsSync(dir))
+                .flatMap((dir) =>
+                    readdirSync(dir)
+                        .filter((name) => name.endsWith('.db'))
+                        .map((name) => path.join(dir, name)),
+                ),
+        // One conversation per database. Each answer has its tokens, those of the attempts that
+        // failed before it, and the tokens of a summary are in the step that made it.
+        database(db, file) {
+            const tables = db
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+                .all()
+                .map((t) => t.name);
+            if (!tables.includes('gen_metadata')) return [];
+            const responses = new Map();
+            const add = (key, model, calls, stats) => {
+                const n = (field) => Number(stats?.get(field)?.[0] ?? 0);
+                const used = {
+                    input: n(2),
+                    output: stats?.has(3) ? n(3) : n(9) + n(10),
+                    cache_read: n(5),
+                    cache_write: n(4),
+                };
+                if (Object.values(used).some((tokens) => tokens > 0))
+                    responses.set(key, { model, calls, ...used });
+            };
+            const inside = (fields, n) =>
+                fields?.get(n) && protobuf(fields.get(n)[0]);
+            const text = (fields, n) => fields?.get(n)?.[0].toString() ?? '';
+            const rows = db.prepare('SELECT idx, data FROM gen_metadata').all();
+            const models = [];
+            for (const { idx, data } of rows) {
+                const answer = protobuf(data);
+                const chat = inside(answer, 1);
+                const model = geminiModel(text(chat, 19), text(chat, 21));
+                const stats = inside(chat, 4);
+                const key = text(stats, 11) || `${file} answer ${idx}`;
+                if (responses.has(key)) continue;
+                add(key, model, 1, stats);
+                models.push([Number(varints(answer.get(2)?.[0])[0]), model]);
+                (chat?.get(17) ?? []).map(protobuf).forEach((attempt, n) => {
+                    if (attempt.get(5)?.[0])
+                        add(`${key} ${n}`, model, 0, inside(attempt, 2));
+                });
+            }
+            const summaries = db
+                .prepare('SELECT idx, metadata FROM steps WHERE step_type = 23')
+                .all();
+            for (const { idx, metadata } of summaries) {
+                const meta = protobuf(metadata ?? Buffer.alloc(0));
+                const by = inside(meta, 24);
+                const before = models.filter(([at, m]) => m && at <= idx);
+                const model =
+                    geminiModel(text(by, 8), text(by, 20)) ||
+                    before.at(-1)?.[1] ||
+                    '';
+                add(`${file} summary ${idx}`, model, 0, inside(meta, 9));
+            }
+            return [{ session: file, responses, own: null }];
         },
     },
     'copilot-cli': {
@@ -1208,7 +1332,7 @@ function count(harness, db, file) {
             .reduce((a, b) => a + b);
         const store = new DatabaseSync(copy);
         try {
-            return harness.database(store).map((session) => ({
+            return harness.database(store, file).map((session) => ({
                 ...session,
                 stored: stored(db, file, size, session.id),
             }));
