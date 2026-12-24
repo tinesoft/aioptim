@@ -119,6 +119,13 @@ pub struct Session {
     pub events: Vec<Event>,
 }
 
+impl Session {
+    /// Whether it holds a request to the model: without one there is nothing to measure.
+    pub fn has_calls(&self) -> bool {
+        self.events.iter().any(|e| matches!(e, Event::Call(_)))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AddOnKind {
     Mcp,

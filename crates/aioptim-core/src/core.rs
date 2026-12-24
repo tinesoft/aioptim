@@ -166,7 +166,7 @@ impl Aioptim {
                             continue;
                         }
                         w.drop_copied(&mut session)?;
-                        if !session.events.iter().any(|e| matches!(e, Event::Call(_))) {
+                        if !session.has_calls() {
                             continue;
                         }
                         let found = Found::read(&session);

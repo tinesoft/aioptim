@@ -147,6 +147,22 @@ fn numbers_outlive_the_session_and_unchanged_files_are_not_read_again() {
 }
 
 #[test]
+fn numbers_outlive_a_file_that_cannot_be_read_any_more() {
+    let m = Machine::new();
+    let path = m.session("s1").calls(2).save(m.home.path());
+    let before = m.only().tokens;
+    // Damaged, emptied, and written in a format this version doesn't know.
+    for text in ["not json\n", "", "{\"v\": 9, \"kind\": \"turn\"}\n"] {
+        fs::write(&path, text).unwrap();
+        let p = m.only();
+        assert_eq!((p.tokens, p.sessions), (before, 1), "{text:?}");
+    }
+    // Readable again: the new numbers replace the old ones.
+    m.session("s1").calls(1).save(m.home.path());
+    assert!(m.only().tokens < before);
+}
+
+#[test]
 fn a_session_that_grew_replaces_its_old_numbers() {
     let m = Machine::new();
     let mut t = m.session("s1");

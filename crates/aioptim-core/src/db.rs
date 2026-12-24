@@ -349,9 +349,10 @@ pub(crate) struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    /// Records a store file as read, and returns its id. What was known of the `read` sessions is
-    /// dropped. So is any other session, except in a database: the harness deleted that one, and
-    /// numbers outlive the sessions (ADR 0002).
+    /// Records a store file as read, and returns its id. What was known of the `read` sessions that
+    /// can be measured is dropped, and so is any other session of the file. Those others stay when
+    /// the harness deleted them from a database, or when the file, or a part of it, can't be read
+    /// any more: numbers outlive the sessions (ADR 0002).
     pub fn file(
         &self,
         harness: HarnessId,
@@ -377,7 +378,8 @@ impl Writer<'_> {
             ],
             |r| r.get(0),
         )?;
-        if file.sqlite {
+        let mut read = read.iter().filter(|s| s.has_calls()).peekable();
+        if file.sqlite || problem.is_some() || read.peek().is_none() {
             let mut old = self
                 .conn
                 .prepare_cached("DELETE FROM sessions WHERE file = ?1 AND session = ?2")?;
