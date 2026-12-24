@@ -79,6 +79,9 @@ pub(super) fn rewrite(text: Option<&str>, toml: bool, changes: &[&Change]) -> Re
     Ok(file.text())
 }
 
+/// The byte order mark.
+const BOM: char = '\u{feff}';
+
 /// A file as lines without their ends, and how it ends them.
 struct File {
     bom: bool,
@@ -93,7 +96,7 @@ struct File {
 impl File {
     fn read(text: Option<&str>) -> File {
         let text = text.unwrap_or_default();
-        let (bom, text) = match text.strip_prefix('\u{feff}') {
+        let (bom, text) = match text.strip_prefix(BOM) {
             Some(rest) => (true, rest),
             None => (false, text),
         };
@@ -119,7 +122,7 @@ impl File {
     fn text(&self) -> String {
         let mut out = String::new();
         if self.bom {
-            out.push('\u{feff}');
+            out.push(BOM);
         }
         for (n, (line, crlf)) in self.lines.iter().enumerate() {
             out.push_str(line);
@@ -144,12 +147,14 @@ impl File {
 
     fn replace(&mut self, first: usize, old: &[String], new: &[String]) -> Result<(), Problem> {
         let from = first.checked_sub(1).ok_or(Problem::Changed)?;
+        // A rule reads the mark as part of the first line; here it is kept apart.
+        let plain = |line: &String| line.trim_start_matches(BOM).to_owned();
         let there = self.lines.get(from..from + old.len());
-        if !there.is_some_and(|l| l.iter().map(|(l, _)| l).eq(old)) {
+        if !there.is_some_and(|l| l.iter().map(|(l, _)| l.clone()).eq(old.iter().map(plain))) {
             return Err(Problem::Changed);
         }
         self.lines.drain(from..from + old.len());
-        self.put(from, new.iter().cloned());
+        self.put(from, new.iter().map(plain));
         Ok(())
     }
 
@@ -235,7 +240,7 @@ impl File {
     /// The text without its byte order mark, which no parser takes.
     fn body(&self) -> String {
         let text = self.text();
-        text.trim_start_matches('\u{feff}').to_owned()
+        text.trim_start_matches(BOM).to_owned()
     }
 
     /// Runs `change` on the object that holds the last key of `path`, and that key.

@@ -382,6 +382,9 @@ fn find(
     Err(format!("no finding is called {id}; list them with: aioptim findings").into())
 }
 
+/// New diffs shown for one fix. A file that changes more often is being written by something else.
+const MAX_DIFFS: usize = 5;
+
 /// Shows what a fix changes, asks, and writes it. When a file changes meanwhile, it shows the new
 /// diff and asks again.
 pub fn fix(
@@ -393,7 +396,8 @@ pub fn fix(
 ) -> Outcome {
     let style = Style::detect(&env);
     let core = scanned(env)?;
-    loop {
+    let mut changed = String::new();
+    for _ in 0..MAX_DIFFS {
         let finding = find(&core, id, now)?;
         if let (true, Some(brief)) = (finding.is_open(), &finding.fix.brief) {
             text::brief(output, brief, style)?;
@@ -430,10 +434,14 @@ pub fn fix(
                 return Ok(());
             }
             Ok(None) => return Ok(()),
-            Err(e @ Error::Changed(_)) => writeln!(output, "{e}. This is the new diff.\n")?,
+            Err(e @ Error::Changed(_)) => {
+                writeln!(output, "{e}. This is the new diff.\n")?;
+                changed = e.to_string();
+            }
             Err(e) => return Err(e.into()),
         }
     }
+    Err(format!("{changed}, {MAX_DIFFS} times in a row, so nothing was written").into())
 }
 
 /// Shows what undoing a fix changes, asks, and does it.

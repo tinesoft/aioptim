@@ -226,6 +226,25 @@ fn line_endings_and_a_missing_last_newline_are_kept() {
     assert_eq!(read(&m, "CLAUDE.md"), before);
 }
 
+#[test]
+fn the_first_line_after_a_byte_order_mark_can_be_changed() {
+    let m = Machine::new();
+    let before = "\u{feff}Main: `src/main.rs`\nSecond line.\n";
+    m.write("CLAUDE.md", before);
+    m.write("crates/app/main.rs", "");
+    m.twice(|t| {
+        t.calls(1);
+    });
+    let core = m.open();
+    let fix = apply(&core, RuleId::StaleLine);
+    assert_eq!(
+        read(&m, "CLAUDE.md"),
+        "\u{feff}Main: `crates/app/main.rs`\nSecond line.\n"
+    );
+    undo(&core, &fix);
+    assert_eq!(read(&m, "CLAUDE.md"), before);
+}
+
 #[cfg(unix)]
 #[test]
 fn permissions_and_links_are_kept_and_a_read_only_file_is_refused() {

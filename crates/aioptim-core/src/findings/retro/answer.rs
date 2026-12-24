@@ -223,7 +223,7 @@ fn allowed(e: &Rewrite, rule: RuleId, sent: &Sent) -> bool {
 
 /// The number of the line where `old` starts: `first` when it is there, else the only other place.
 pub(super) fn place(text: &str, first: usize, old: &[String]) -> Option<usize> {
-    let lines: Vec<&str> = text.lines().collect();
+    let lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().collect();
     let mut found = lines
         .windows(old.len().max(1))
         .enumerate()

@@ -130,6 +130,26 @@ fn a_file_that_changes_during_the_question_is_shown_again() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "# New\n");
 }
 
+/// Changes a file before each yes.
+struct Restless(PathBuf, usize);
+
+impl Read for Restless {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.1 += 1;
+        write(&self.0, &format!("# {}\n", self.1));
+        (&b"y\n"[..]).read(buf)
+    }
+}
+
+#[test]
+fn a_file_that_keeps_changing_is_given_up() {
+    let m = Machine::with_findings();
+    let id = id(&m, "re-read");
+    let mut input = BufReader::with_capacity(2, Restless(agent_file(&m), 0));
+    let (ok, shown) = fix(&m, &id, &mut input);
+    assert!(!ok && shown.contains("5 times in a row"), "{shown}");
+}
+
 #[test]
 fn a_brief_is_printed_and_a_habit_is_marked_as_done() {
     let m = Machine::new();
