@@ -34,20 +34,20 @@ impl App {
     /// `u`: shows what undoing the selected fix would write.
     pub(super) fn undo(&mut self) {
         let applied = match self.view {
-            View::Proof => self.applied.get(self.proof),
+            View::Results => self.applied.get(self.result),
             _ => self.selected_fix().and_then(|f| f.applied.as_ref()),
         };
         match applied.map(|a| a.id.clone()) {
             _ if self.busy => {}
             Some(id) => self.act(Act::PreviewUndo(id)),
-            None if self.view == View::Proof => {}
+            None if self.view == View::Results => {}
             None => self.say("not applied yet", Tone::Info),
         }
     }
 
     pub(super) fn ask_about(&mut self, change: Change) {
         // The user went on to something else while it was read.
-        let here = matches!(self.view, View::Fixes | View::Finding | View::Proof);
+        let here = matches!(self.view, View::Fixes | View::Finding | View::Results);
         if here && self.modal.is_none() {
             self.change = Some(change);
             self.diff_top.set(0);

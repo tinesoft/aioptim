@@ -57,7 +57,7 @@ fn a_finding_and_its_fix_look_like_the_design() {
 fn before_and_after_looks_like_the_design() {
     let mut t = Tui::open(&Home::failed_fix());
     t.press("4");
-    both_themes("proof", &mut t);
+    both_themes("results", &mut t);
 }
 
 #[test]

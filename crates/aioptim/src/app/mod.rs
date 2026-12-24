@@ -61,7 +61,7 @@ pub(crate) enum View {
     Spend,
     Sessions,
     /// Before and after.
-    Proof,
+    Results,
     Sources,
     Settings,
 }
@@ -137,7 +137,7 @@ pub(crate) const SCREENS: [(&str, Screen); 9] = [
     ("Finding and its fix", Screen::Main(View::Finding)),
     ("2 · Spend", Screen::Main(View::Spend)),
     ("3 · Sessions", Screen::Main(View::Sessions)),
-    ("4 · Before and after", Screen::Main(View::Proof)),
+    ("4 · Before and after", Screen::Main(View::Results)),
     ("Sources and tiers", Screen::Main(View::Sources)),
     ("Settings", Screen::Main(View::Settings)),
     ("LLM retro", Screen::Retro),
@@ -211,7 +211,7 @@ pub struct App {
     pub(crate) dollars: bool,
     pub(crate) session: usize,
     /// The applied fix selected.
-    pub(crate) proof: usize,
+    pub(crate) result: usize,
     pub(crate) harness: usize,
     pub(crate) setting: usize,
     pub(crate) modal: Option<Modal>,
@@ -253,7 +253,7 @@ pub(crate) struct Tops {
     pub projects: Cell<usize>,
     pub fixes: Cell<usize>,
     pub sessions: Cell<usize>,
-    pub proof: Cell<usize>,
+    pub results: Cell<usize>,
 }
 
 impl App {
@@ -278,7 +278,7 @@ impl App {
             sort: Sort::Impact,
             dollars: true,
             session: 0,
-            proof: 0,
+            result: 0,
             harness: 0,
             setting: 0,
             modal: None,
@@ -416,7 +416,7 @@ impl App {
                 self.load();
             }
             News::Overview(n, sources, spend, applied) if n == self.asked => {
-                self.proof = self.proof.min(applied.len().saturating_sub(1));
+                self.result = self.result.min(applied.len().saturating_sub(1));
                 self.applied = applied;
                 self.sources = sources;
                 self.spend = Some(spend);
@@ -650,7 +650,7 @@ impl App {
             }
             Click::Finding(id) => self.open_finding(&id),
             Click::Session(i) => self.session = i,
-            Click::Applied(i) => self.proof = i,
+            Click::Applied(i) => self.result = i,
             Click::Harness(i) => self.harness = i,
             Click::Setting(i) => self.setting = i,
             Click::Choice(setting, value) => {
@@ -713,7 +713,7 @@ impl App {
             KeyCode::Char('1') => self.go(View::Fixes),
             KeyCode::Char('2') => self.go(View::Spend),
             KeyCode::Char('3') => self.go(View::Sessions),
-            KeyCode::Char('4') => self.go(View::Proof),
+            KeyCode::Char('4') => self.go(View::Results),
             KeyCode::Char('S') => self.view = View::Sources,
             KeyCode::Char('s') => self.view = View::Settings,
             KeyCode::Char('`') => self.modal = Some(Modal::Screens(0)),
@@ -752,12 +752,12 @@ impl App {
         };
         match (self.view, key) {
             (View::Fixes | View::Finding, KeyCode::Char('a')) => self.apply(),
-            (View::Fixes | View::Finding | View::Proof, KeyCode::Char('u')) => self.undo(),
-            (View::Proof, KeyCode::Down | KeyCode::Up) => {
-                self.proof = step(self.proof, self.applied.len());
+            (View::Fixes | View::Finding | View::Results, KeyCode::Char('u')) => self.undo(),
+            (View::Results, KeyCode::Down | KeyCode::Up) => {
+                self.result = step(self.result, self.applied.len());
             }
-            (View::Proof, KeyCode::Enter) => {
-                let failed = self.applied.get(self.proof).filter(|a| a.failed());
+            (View::Results, KeyCode::Enter) => {
+                let failed = self.applied.get(self.result).filter(|a| a.failed());
                 if let Some(id) = failed.map(|a| a.finding.clone()) {
                     self.open_finding(&id);
                 }
@@ -874,7 +874,7 @@ impl App {
             View::Finding if self.selected_fix().is_none() => {
                 self.say("there is no finding to show", Tone::Info);
             }
-            view @ (View::Fixes | View::Spend | View::Sessions | View::Proof) => self.go(view),
+            view @ (View::Fixes | View::Spend | View::Sessions | View::Results) => self.go(view),
             view => self.view = view,
         }
     }

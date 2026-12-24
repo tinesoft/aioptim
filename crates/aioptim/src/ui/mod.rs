@@ -10,7 +10,7 @@ mod chrome;
 mod finding;
 mod fixes;
 mod modals;
-mod proof;
+mod results;
 mod sessions;
 mod settings;
 mod sources;
@@ -54,7 +54,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) -> Vec<(Rect, Click)> {
             View::Finding => finding::draw(&mut c, app),
             View::Spend => spend::draw(&mut c, app),
             View::Sessions => sessions::draw(&mut c, app),
-            View::Proof => proof::draw(&mut c, app),
+            View::Results => results::draw(&mut c, app),
             View::Sources => sources::draw(&mut c, app),
             View::Settings => settings::draw(&mut c, app),
         }

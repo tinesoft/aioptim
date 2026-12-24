@@ -17,7 +17,7 @@ pub(super) fn draw(c: &mut Canvas, app: &App) {
     let (cols, rows) = (c.cols(), c.rows());
     list(c, app, Rect::new(3, 6, cols - 6, 12));
     let b = Rect::new(3, 19, cols - 6, rows - 23);
-    match app.applied.get(app.proof) {
+    match app.applied.get(app.result) {
         Some(a) => trend(c, app, a, b),
         None => c.boxed(b, "", false),
     }
@@ -74,10 +74,10 @@ fn list(c: &mut Canvas, app: &App, b: Rect) {
         return;
     }
     let room = ((b.h - 3) / 2).max(1) as usize;
-    let top = scrolled(&app.top.proof, app.proof, room, app.applied.len());
+    let top = scrolled(&app.top.results, app.result, room, app.applied.len());
     for (i, a) in app.applied.iter().enumerate().skip(top).take(room) {
         let y = b.y + 3 + (i - top) as i32 * 2;
-        let on = i == app.proof;
+        let on = i == app.result;
         if on {
             c.selected(Rect::new(b.x + 1, y, b.w - 2, 1), true);
         }

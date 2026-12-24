@@ -12,7 +12,7 @@ const TABS: [(&str, char, View); 4] = [
     ("1 Fixes", '1', View::Fixes),
     ("2 Spend", '2', View::Spend),
     ("3 Sessions", '3', View::Sessions),
-    ("4 Before/after", '4', View::Proof),
+    ("4 Before/after", '4', View::Results),
 ];
 
 pub(super) fn header(c: &mut Canvas, app: &App) {
@@ -145,8 +145,8 @@ fn left_hints(app: &App) -> Vec<Hint> {
             vec![("$", dollars, key('$')), view, ("x", "report", key('x'))]
         }
         View::Sessions => vec![mv, ("enter", "open its top fix", enter), view],
-        View::Proof if app.applied.is_empty() => vec![view],
-        View::Proof => vec![mv, ("u", "undo the fix", key('u')), view],
+        View::Results if app.applied.is_empty() => vec![view],
+        View::Results => vec![mv, ("u", "undo the fix", key('u')), view],
         View::Sources => vec![mv, ("esc", "back", esc)],
         View::Settings => vec![mv, ("←→", "change", None), ("esc", "back", esc)],
     }
