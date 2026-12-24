@@ -279,3 +279,30 @@ before committing.
   and the repo fixtures.
 - The exact argument key for file paths in every tool's `functionCall.args`. Only the tool names
   were verified.
+
+## What aioptim's rules need
+
+Added 2026-12-24 for ticket 13, from the source at `1199ed4` (v0.31.1). **Not checked on a real session.**
+
+- **Tokens.** `usageMetadata` on each `assistant` record. `promptTokenCount` includes
+  `cachedContentTokenCount`, and Anthropic's cache writes too, which are not recorded apart: they
+  count as fresh input. OpenAI-style providers have the reasoning in `candidatesTokenCount`, Gemini
+  beside it, so the output is `totalTokenCount - promptTokenCount`.
+- **Requests outside the conversation** (compaction, the permission classifier) have no `assistant`
+  record. Their tokens are in `system`/`ui_telemetry` records, event `qwen-code.api_response`, with
+  `timing_excluded`, `permission_classifier` or a `prompt_id` that starts with `compress-`. Every other
+  `api_response` repeats an `assistant` record.
+- **Telemetry moved.** Newer versions write the `ui_telemetry` records to `chats/<id>.telemetry.json`,
+  which is JSONL despite its name.
+- **Errors.** The model sees `functionResponse.response.error` in place of `output`.
+  `toolCallResult.status` is `success`, `error` or `cancelled`; `executionStatus` `not_started` means it was
+  refused. Shell text has an `Exit Code: N` line. Current versions call exit code 1 of a search
+  command a success; older ones call every exit code a success.
+- **Times.** The records' times include the wait for permission. `tool_lifecycle` events have
+  `startedAt` and `endedAt` without it.
+- **Reads.** `read_file` with `file_path`, `offset` (from 0) and `limit`. A cut result starts with
+  `Showing lines A-B of N total lines.`
+- **Subagents.** `projects/<p>/subagents/<parent id>/agent-<id>.jsonl`. The response and each of its tool
+  calls are records of their own, without a model, which is in `agent-<id>.meta.json`.
+- **Branches.** `/branch` copies the records with their `uuid`.
+- **Rewinds** stay in the file: the calls were billed.

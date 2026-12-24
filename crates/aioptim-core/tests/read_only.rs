@@ -9,6 +9,7 @@ use aioptim_core::{HarnessId, RuleId};
 use common::cline::Talk;
 use common::goose::{self, Recipe};
 use common::opencode::{database, open, root, Chat};
+use common::qwen;
 use common::rollout::Rollout;
 use common::task::{extension, Kind, Task};
 use common::zed::{self, Thread};
@@ -95,6 +96,13 @@ fn stores_and_projects_stay_untouched() {
         }
         thread.calls(1).save(&zed, "zstd");
     }
+    for n in [1, 2] {
+        let mut chat = qwen::Chat::new(n, &m.project());
+        for _ in 0..3 {
+            chat.read(json!({"file_path": "h.rs"}), &output(5000));
+        }
+        chat.calls(1).save(home);
+    }
     set_read_only(home, true);
     let before = snapshot(home);
     let report = m.only();
@@ -111,6 +119,7 @@ fn stores_and_projects_stay_untouched() {
             HarnessId::Cdx,
             HarnessId::Opc,
             HarnessId::Kil,
+            HarnessId::Qwn,
             HarnessId::Gse,
             HarnessId::Cln,
             HarnessId::Zed

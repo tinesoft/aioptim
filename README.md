@@ -27,9 +27,10 @@ the sessions behind it, an estimated saving and a fix.
 ```
 
 > [!NOTE]
-> **Early version.** It reads Claude Code, Codex CLI, opencode, Kilo Code, Cline, goose and Zed, runs six
-> rules and prints findings. Only Claude Code is checked on real sessions. The terminal UI, applying
-> fixes and the other harnesses come next: see the [spec](.scratch/aioptim/spec.md). It is not on npm or crates.io yet.
+> **Early version.** It reads Claude Code, Codex CLI, opencode, Kilo Code, Qwen Code, goose, Cline
+> and Zed, runs six rules and prints findings. Only Claude Code is checked on real sessions. The
+> terminal UI, applying fixes and the other harnesses come next: see the
+> [spec](.scratch/aioptim/spec.md). It is not on npm or crates.io yet.
 
 ## Install
 

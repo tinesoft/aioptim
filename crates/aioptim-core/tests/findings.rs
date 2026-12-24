@@ -317,6 +317,7 @@ fn sources_list_every_harness() {
             "Codex CLI",
             "opencode",
             "Kilo Code",
+            "Qwen Code",
             "goose",
             "Cline",
             "Zed"

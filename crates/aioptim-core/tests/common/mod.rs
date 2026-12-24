@@ -4,6 +4,7 @@
 pub mod cline;
 pub mod goose;
 pub mod opencode;
+pub mod qwen;
 pub mod rollout;
 pub mod task;
 pub mod transcript;
@@ -11,7 +12,9 @@ pub mod zed;
 
 use std::path::{Path, PathBuf};
 
-use aioptim_core::{Aioptim, Env, Filter, Finding, ProjectReport, Report, RuleId};
+use aioptim_core::{
+    Aioptim, Env, Filter, Finding, HarnessId, ProjectReport, Report, RuleId, SourceReport,
+};
 use chrono::Duration;
 use tempfile::TempDir;
 pub use transcript::{now, output, write, Transcript};
@@ -69,6 +72,20 @@ impl Machine {
 
     pub fn config(&self, text: &str) {
         write(&self.data.path().join("config.toml"), text);
+    }
+
+    /// Prices for `model` that show every kind of token in the total: a cached one is worth 0.1
+    /// fresh ones, a cache write 2, an output 10.
+    pub fn price(&self, model: &str) {
+        self.config(&format!(
+            "[prices.\"{model}\"]\ninput = 1.0\noutput = 10.0\ncache_read = 0.1\ncache_write = 2.0\n"
+        ));
+    }
+
+    /// What `aioptim sources` says of one harness.
+    pub fn source(&self, harness: HarnessId) -> SourceReport {
+        let mut all = self.open().sources().unwrap().into_iter();
+        all.find(|s| s.harness == harness).unwrap()
     }
 
     pub fn env(&self) -> Env {
