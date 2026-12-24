@@ -6,7 +6,7 @@ See the [spec](../spec.md).
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A diff is confirmed first, and a file changed since is refused
 - [x] Atomic write, backup, undo
