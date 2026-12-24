@@ -382,7 +382,7 @@ fn find(
     Err(format!("no finding is called {id}; list them with: aioptim findings").into())
 }
 
-/// New diffs shown for one fix. A file that changes more often is being written by something else.
+/// Diffs shown for one fix or undo. A file that changes more often is being written by something else.
 const MAX_DIFFS: usize = 5;
 
 /// Shows what a fix changes, asks, and writes it. When a file changes meanwhile, it shows the new
@@ -448,7 +448,8 @@ pub fn fix(
 pub fn undo(env: Env, id: &str, input: &mut dyn BufRead, output: &mut dyn Write) -> Outcome {
     let style = Style::detect(&env);
     let core = Aioptim::open(env)?;
-    loop {
+    let mut changed = String::new();
+    for _ in 0..MAX_DIFFS {
         let preview = core.preview_undo(id)?;
         text::undo(output, &preview, style)?;
         if !yes(input, output, "Undo it?")? {
@@ -460,10 +461,14 @@ pub fn undo(env: Env, id: &str, input: &mut dyn BufRead, output: &mut dyn Write)
                 writeln!(output, "Undone.")?;
                 return Ok(());
             }
-            Err(e @ Error::Changed(_)) => writeln!(output, "{e}. This is the new diff.\n")?,
+            Err(e @ Error::Changed(_)) => {
+                writeln!(output, "{e}. This is the new diff.\n")?;
+                changed = e.to_string();
+            }
             Err(e) => return Err(e.into()),
         }
     }
+    Err(format!("{changed}, {MAX_DIFFS} times in a row, so nothing was undone").into())
 }
 
 /// Shows what a retro sends and what it costs, asks, and runs it. Nothing is sent without a yes.

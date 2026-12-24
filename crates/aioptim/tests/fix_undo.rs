@@ -148,6 +148,13 @@ fn a_file_that_keeps_changing_is_given_up() {
     let mut input = BufReader::with_capacity(2, Restless(agent_file(&m), 0));
     let (ok, shown) = fix(&m, &id, &mut input);
     assert!(!ok && shown.contains("5 times in a row"), "{shown}");
+
+    write(&agent_file(&m), "# Shop\n");
+    assert!(fix(&m, &id, &mut &b"y\n"[..]).0);
+    let mut input = BufReader::with_capacity(2, Restless(agent_file(&m), 0));
+    let mut out = vec![];
+    let failed = aioptim::undo(env(&m), &id, &mut input, &mut out).unwrap_err();
+    assert!(failed.to_string().contains("5 times in a row"), "{failed}");
 }
 
 #[test]
