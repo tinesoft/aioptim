@@ -519,7 +519,9 @@ fn describe(hit: &Hit) -> (String, String, Option<&'static str>) {
             format!("Shorten the output of `{subject}`"),
             "One result is over 10k tokens, and it is sent again with every later request."
                 .to_owned(),
-            None,
+            subject
+                .starts_with("mcp__")
+                .then_some("The task may need the whole result, such as a page of instructions."),
         ),
         RuleId::RetryLoop => (
             format!("Fix what makes `{subject}` fail"),
@@ -530,9 +532,15 @@ fn describe(hit: &Hit) -> (String, String, Option<&'static str>) {
             None,
         ),
         RuleId::SlowCommand => (
-            format!("Run less with `{subject}`"),
+            if runs_hooks(&hit.subject) {
+                format!("Speed up the hooks of `{subject}`")
+            } else {
+                format!("Run less with `{subject}`")
+            },
             "It takes over a minute and runs 3 or more times in one session.".to_owned(),
-            Some("The time may include waiting for your permission."),
+            Some(
+                "The time may include other commands on the same line, or waiting for permission.",
+            ),
         ),
         RuleId::CacheBreak if hit.subject == "model change" => (
             "Choose the model before the first prompt".to_owned(),
@@ -547,6 +555,11 @@ fn describe(hit: &Hit) -> (String, String, Option<&'static str>) {
         ),
         RuleId::StaleLine => (String::new(), String::new(), None), // see `stale_files`
     }
+}
+
+/// Git itself is quick: a slow commit or push is its hooks.
+fn runs_hooks(command: &str) -> bool {
+    matches!(command, "git commit" | "git push")
 }
 
 fn fix(hit: &Hit, root: Option<&Path>) -> Fix {
@@ -576,6 +589,12 @@ fn fix(hit: &Hit, root: Option<&Path>) -> Fix {
             "Ask for less in each call.",
             format!("`{subject}`: filter or limit the request to what the task needs."),
         ),
+        RuleId::BigOutput if subject == "WebFetch" => line(
+            FixKind::Rule,
+            "Fetch a smaller page.",
+            "With WebFetch, open the page that holds the answer, not a full reference or an index."
+                .to_owned(),
+        ),
         RuleId::BigOutput if matches!(&*subject, "Grep" | "Glob" | "LS") => line(
             FixKind::Rule,
             "Ask for file names first.",
@@ -592,6 +611,12 @@ fn fix(hit: &Hit, root: Option<&Path>) -> Fix {
                 "Have `{subject}` start what it needs, or stop at once with the real reason. \
                  A script or a pre-check does this without costing tokens."
             ),
+        ),
+        RuleId::SlowCommand if runs_hooks(&hit.subject) => advice(
+            FixKind::Check,
+            "If a Git hook takes the time, have it check only what changed, and leave the full \
+             run to CI."
+                .to_owned(),
         ),
         RuleId::SlowCommand => line(
             FixKind::Rule,

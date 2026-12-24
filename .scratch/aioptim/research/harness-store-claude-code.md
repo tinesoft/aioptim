@@ -255,3 +255,14 @@ The fixture must be synthetic. Real transcripts hold the system prompt, account 
    Keep the total under 50 KB.
 5. Record the generating `claude --version` in a `fixtures/cla/README` line, so schema drift can be
    traced.
+
+## What aioptim needs (checked on 2026-12-24, versions 2.1.341 to 2.1.356)
+
+| Need | Where it is |
+|---|---|
+| When a tool really started | `call-started` (`toolUseId`, `timestamp`), usually written before the `tool_use` line. Only in some sessions. |
+| Whether a shell command ran | A failed `Bash` result starts with `Exit code N`. Any other error means it was refused, blocked or malformed. |
+| Files a shell command changed | `toolUseResult.bashEditDiff`: `changedFiles`, `createdFiles`, `deletedFiles`, absolute paths. |
+| A usage limit | An `assistant` line with model `<synthetic>` and `error: "rate_limit"`. |
+| Claude Code's own totals | `cost-state`: `totalCostUSD` and `modelUsage`. It includes some Haiku requests the transcript doesn't hold, and a fork can carry over its source's totals. |
+| Tokens of a response | Every line of a response repeats the same final `usage`. |

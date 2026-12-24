@@ -29,6 +29,23 @@ const NESTED: &[&str] = &[
     "manage.py",
 ];
 
+/// Programs that only show, find or move text and files.
+const LIGHT: &[&str] = &[
+    "cat", "ls", "grep", "rg", "find", "sed", "awk", "head", "tail", "nl", "less", "tree", "wc",
+    "diff", "sort", "uniq", "cut", "jq", "rm", "cp", "mv", "touch", "chmod", "printf", "which",
+    "pwd", "kill", "pgrep", "ps", "wait",
+];
+/// Formatters take a second; what follows them on the line takes the time.
+const FORMATTERS: &[&str] = &["cargo fmt", "rustfmt", "gofmt", "prettier"];
+/// Git subcommands that do more than show or stage: they run hooks or use the network.
+const GIT_WORK: &[&str] = &["commit", "push", "pull", "fetch", "clone"];
+/// Shell words in front of a command.
+const KEYWORDS: &[&str] = &["do", "then", "else", "elif", "if", "!", "{", "("];
+/// Shell words that start or end a block, and hold no command.
+const BLOCKS: &[&str] = &["for", "done", "fi", "case", "esac", "}", ")"];
+/// A shorter `sleep` only gives another program time to start.
+const WAIT_SECS: f64 = 10.0;
+
 /// The words of each simple command in a command line, quotes removed. Pipes, redirections and
 /// comments end a command.
 fn commands(line: &str) -> Vec<Vec<String>> {
@@ -171,27 +188,37 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
+/// A command without `sudo`, `timeout 60` or variables in front.
+fn unwrap(words: &[String]) -> &[String] {
+    let mut rest = words;
+    loop {
+        match rest.first().map(String::as_str) {
+            // `D=$(cat path)`: the value goes on until the bracket closes.
+            Some(w) if is_assignment(w) && w.contains("$(") && !w.ends_with(')') => {
+                let end = rest.iter().position(|w| w.ends_with(')'));
+                rest = &rest[end.map_or(rest.len(), |i| i + 1)..];
+            }
+            Some(w) if is_assignment(w) || WRAPPERS.contains(&w) => rest = &rest[1..],
+            Some("timeout") => {
+                rest = &rest[1..];
+                while rest
+                    .first()
+                    .is_some_and(|w| w.starts_with('-') || w.as_bytes()[0].is_ascii_digit())
+                {
+                    rest = &rest[1..];
+                }
+            }
+            _ => return rest,
+        }
+    }
+}
+
 /// The words of the command that does the work: not the `cd` or `export` before it, and
 /// without `sudo`, `timeout 60` or variables in front.
 fn main_command(line: &str) -> Vec<String> {
     let mut fallback = vec![];
     for words in commands(line) {
-        let mut rest = words.as_slice();
-        loop {
-            match rest.first().map(String::as_str) {
-                Some(w) if is_assignment(w) || WRAPPERS.contains(&w) => rest = &rest[1..],
-                Some("timeout") => {
-                    rest = &rest[1..];
-                    while rest
-                        .first()
-                        .is_some_and(|w| w.starts_with('-') || w.as_bytes()[0].is_ascii_digit())
-                    {
-                        rest = &rest[1..];
-                    }
-                }
-                _ => break,
-            }
-        }
+        let rest = unwrap(&words);
         let Some(program) = rest.first() else {
             continue;
         };
@@ -208,7 +235,54 @@ fn main_command(line: &str) -> Vec<String> {
 
 /// What the command is, without its arguments: `cargo test`, `npm run lint`, `./scripts/e2e.sh`.
 pub(crate) fn key(line: &str) -> String {
-    let words = main_command(line);
+    name(&main_command(line))
+}
+
+/// The first command in the line that does more than prepare, or show and move files, named as
+/// `key` does. `None` when there is none: `cat a; sed -n 1,5p b`.
+pub(crate) fn worker(line: &str) -> Option<String> {
+    commands(line).iter().find_map(|words| {
+        let mut rest = words.as_slice();
+        while rest.first().is_some_and(|w| KEYWORDS.contains(&w.as_str())) {
+            rest = &rest[1..];
+        }
+        let rest = unwrap(rest);
+        let program = rest.first()?.rsplit('/').next()?;
+        let second = rest.get(1).map(String::as_str);
+        let inline = INTERPRETERS.contains(&program)
+            && second.is_none_or(|w| matches!(w, "-" | "-c" | "-e"));
+        let light = PREPARE.contains(&program)
+            || LIGHT.contains(&program)
+            || BLOCKS.contains(&program)
+            || matches!(program, "while" | "until")
+            || inline
+            || program == "git" && !rest[1..].iter().any(|w| GIT_WORK.contains(&w.as_str()));
+        (!light)
+            .then(|| name(rest))
+            .filter(|n| !n.is_empty() && !FORMATTERS.contains(&n.as_str()))
+    })
+}
+
+/// Whether the line waits for something else to finish: a loop around `sleep`, a long `sleep`,
+/// or a CI run being watched. Its time says nothing about the commands in it.
+pub(crate) fn waits(line: &str) -> bool {
+    let all = commands(line);
+    let has = |words: &[String], w: &str| words.iter().any(|x| x == w);
+    let loops = all
+        .iter()
+        .any(|c| matches!(c[0].as_str(), "while" | "until" | "for"));
+    all.iter().any(|c| {
+        let long = |w: &String| {
+            w.trim_end_matches('s')
+                .parse()
+                .is_ok_and(|n: f64| n >= WAIT_SECS)
+        };
+        has(c, "sleep") && (loops || c.last().is_some_and(long))
+            || c[0] == "gh" && (has(c, "watch") || has(c, "--watch"))
+    })
+}
+
+fn name(words: &[String]) -> String {
     let Some(first) = words.first() else {
         return String::new();
     };

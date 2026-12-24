@@ -59,10 +59,10 @@ aioptim prices update                    # download newer ones, after asking
 | Rule           | Fires when                                                                                    |
 | -------------- | --------------------------------------------------------------------------------------------- |
 | `re-read`      | The same lines of a file are read 3 or more times in a session, with no change in between     |
-| `big-output`   | One tool result is over 10k tokens                                                            |
+| `big-output`   | One tool result is over 10k tokens, unless the command only shows files or diffs              |
 | `cache-break`  | Most of the cached context is written again before the cache expired, as after a model change |
 | `retry-loop`   | The same command fails 3 or more times with the same error, with no edit in between           |
-| `slow-command` | A command over 60 seconds runs 3 or more times in a session                                   |
+| `slow-command` | A command over 60 seconds runs 3 or more times in a session; waiting for a job doesn't count  |
 | `stale-line`   | `CLAUDE.md` or `AGENTS.md` names a path that doesn't exist                                    |
 
 A finding needs 2 sessions from the last 30 days, or one that wasted 5% of the project's tokens or

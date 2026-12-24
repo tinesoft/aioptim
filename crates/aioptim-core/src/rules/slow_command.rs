@@ -1,4 +1,5 @@
-//! Slow command: a command over 60 seconds runs 3 or more times in a session.
+//! Slow command: a command over 60 seconds runs 3 or more times in a session. Waiting for another
+//! job is not slow work, and showing a file never is: the rest of the line took the time.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -18,8 +19,9 @@ pub(super) fn detect(t: &Timeline, taken: &mut HashSet<usize>) -> Vec<Hit> {
         if tool.kind != ToolKind::Shell || !(SLOW_MS..WAITING_MS).contains(&ms) {
             continue;
         }
-        if let Some(key) = tool.command.as_deref().map(command::key) {
-            if !key.is_empty() && !taken.contains(&i) {
+        let line = tool.command.as_deref().filter(|line| !command::waits(line));
+        if let Some(key) = line.and_then(command::worker) {
+            if !taken.contains(&i) {
                 runs.entry(key).or_default().push((i, ms));
             }
         }

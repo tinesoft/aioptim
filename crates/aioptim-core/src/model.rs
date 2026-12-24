@@ -121,13 +121,15 @@ pub enum Event {
     Tool(ToolCall),
     /// The harness replaced the context with a summary.
     Compaction { ts: Option<DateTime<Utc>> },
+    /// The provider refused a request because a usage limit was reached.
+    LimitReached { ts: Option<DateTime<Utc>> },
 }
 
 impl Event {
     /// When the event ended.
     pub fn ts(&self) -> Option<DateTime<Utc>> {
         match self {
-            Event::Prompt { ts } | Event::Compaction { ts } => *ts,
+            Event::Prompt { ts } | Event::Compaction { ts } | Event::LimitReached { ts } => *ts,
             Event::Call(c) => c.ts,
             Event::Tool(t) => t.ended.or(t.started),
         }
