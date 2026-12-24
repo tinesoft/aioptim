@@ -46,7 +46,7 @@ pub struct SessionReport {
     /// Weighted by price; `None` when not recorded.
     pub tokens: Option<u64>,
     /// The share its findings would have saved, 0 to 1: of its tokens, or of its active time when
-    /// it records no tokens. `None` when it records neither.
+    /// it records no tokens. `None` when neither says.
     pub avoidable: Option<f64>,
     /// The ids of the report's findings it shows, the one that wasted the most first.
     pub findings: Vec<String>,
@@ -80,7 +80,10 @@ impl Sum<'_> {
     fn avoidable(&self) -> Option<f64> {
         let share = match self.tokens {
             Some(all) if all > 0.0 => self.tokens_wasted() / all,
-            _ if self.active_ms > 0 => self.ms_wasted() as f64 / self.active_ms as f64,
+            // Waste that can't be counted isn't no waste.
+            _ if self.ms_wasted() > 0 && self.active_ms > 0 => {
+                self.ms_wasted() as f64 / self.active_ms as f64
+            }
             _ => return None,
         };
         Some(share.min(1.0))

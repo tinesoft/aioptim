@@ -12,7 +12,7 @@ use chrono::Local;
 use crate::style::Style;
 
 /// `950`, `12k`, `3.4M`.
-fn tokens(n: u64) -> String {
+pub(crate) fn tokens(n: u64) -> String {
     match n {
         0..=999 => n.to_string(),
         1_000..=999_499 => format!("{:.0}k", n as f64 / 1e3),
@@ -22,7 +22,7 @@ fn tokens(n: u64) -> String {
 }
 
 /// `40s`, `12m`, `3h 05m`.
-fn time(ms: u64) -> String {
+pub(crate) fn time(ms: u64) -> String {
     let s = ms / 1000;
     match s {
         0..=59 => format!("{s}s"),
@@ -31,7 +31,7 @@ fn time(ms: u64) -> String {
     }
 }
 
-fn dollars(usd: f64) -> String {
+pub(crate) fn dollars(usd: f64) -> String {
     if usd < 10.0 {
         format!("${usd:.2}")
     } else {
@@ -39,7 +39,7 @@ fn dollars(usd: f64) -> String {
     }
 }
 
-fn plural(n: u32, word: &str) -> String {
+pub(crate) fn plural(n: u32, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
 

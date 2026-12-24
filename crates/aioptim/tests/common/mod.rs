@@ -3,6 +3,7 @@
 
 #[path = "../../../aioptim-core/tests/common/transcript.rs"]
 pub mod transcript;
+pub mod tui;
 
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};

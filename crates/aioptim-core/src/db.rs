@@ -160,6 +160,11 @@ impl Db {
         self.dir.join("snapshots")
     }
 
+    pub fn is_empty(&self) -> Result<bool> {
+        let sql = "SELECT NOT EXISTS (SELECT 1 FROM sessions)";
+        Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
+    }
+
     /// The stamps of the store files already read by this version.
     pub fn stamps(&self) -> Result<HashMap<PathBuf, Stamp>> {
         let mut s = self

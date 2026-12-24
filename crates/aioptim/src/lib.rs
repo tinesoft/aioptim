@@ -1,4 +1,5 @@
-//! The `aioptim` command line. Exit codes: 0 done, 1 something failed, 2 a wrong argument.
+//! The `aioptim` command line and terminal UI. Exit codes: 0 done, 1 something failed, 2 a wrong
+//! argument.
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
@@ -8,13 +9,20 @@ use aioptim_core::{Aioptim, Env, Error, Filter, Finding, FixKind, HarnessId, Pri
 use chrono::{DateTime, Duration, Utc};
 use clap::{Args, Parser, Subcommand};
 
+pub mod app;
+mod clipboard;
 mod download;
 mod style;
 mod text;
+pub mod theme;
+mod tui;
+mod ui;
 
 use style::Style;
 
 /// Find what to change in your projects to spend fewer tokens and less time on AI coding.
+///
+/// Without a command, it opens the terminal UI.
 #[derive(Parser)]
 #[command(
     name = "aioptim",
@@ -31,7 +39,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// List what to change, by project, most valuable first (the default)
+    /// List what to change, by project, most valuable first (the default without a terminal)
     Findings(FindingsArgs),
     /// Show what the fix of a finding changes, then write it after a yes
     Fix {
@@ -81,6 +89,17 @@ struct FindingsArgs {
     json: bool,
 }
 
+impl FindingsArgs {
+    /// Whether anything was asked for.
+    fn any(&self) -> bool {
+        self.project.is_some()
+            || !self.harness.is_empty()
+            || self.since.is_some()
+            || self.min_sessions.is_some()
+            || self.json
+    }
+}
+
 fn harness(code: &str) -> Result<HarnessId, String> {
     HarnessId::from_code(code).ok_or_else(|| {
         let known: Vec<_> = HarnessId::all().iter().map(|h| h.code).collect();
@@ -112,9 +131,30 @@ fn since(text: &str) -> Result<Since, String> {
 /// Runs the command line of this process.
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
-    let command = cli.command.unwrap_or(Command::Findings(cli.findings));
     let env = Env::from_process();
+    let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+    let command = match cli.command {
+        None if terminal && !cli.findings.any() => None,
+        None => Some(Command::Findings(cli.findings)),
+        command => command,
+    };
     let result = match command {
+        None => tui::run(env),
+        Some(command) => run_command(command, env),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        // The reader of a pipe went away, as `head` does.
+        Err(e) if is_broken_pipe(e.as_ref()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("aioptim: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_command(command: Command, env: Env) -> Outcome {
+    match command {
         Command::Findings(args) => findings(env, &args, Utc::now()),
         Command::Fix { finding } => asking("fix").and_then(|()| {
             fix(
@@ -140,15 +180,6 @@ pub fn run() -> ExitCode {
                 &Utc::now().format("%Y-%m-%d").to_string(),
             )
         }),
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        // The reader of a pipe went away, as `head` does.
-        Err(e) if is_broken_pipe(e.as_ref()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("aioptim: {e}");
-            ExitCode::FAILURE
-        }
     }
 }
 
@@ -376,6 +407,17 @@ fn show_prices(env: &Env) -> Outcome {
 
 const PRICES_URL: &str = "https://models.dev/api.json";
 
+fn prices_url(env: &Env) -> &str {
+    env.var("AIOPTIM_PRICES_URL").unwrap_or(PRICES_URL)
+}
+
+/// Downloads the price table and keeps it. Ask first.
+fn download_prices(env: &Env, today: &str) -> Result<Prices, Box<dyn std::error::Error>> {
+    let prices = Prices::from_models_dev(&download::fetch(prices_url(env))?, today)?;
+    prices.save(env)?;
+    Ok(prices)
+}
+
 /// Asks, downloads the price table and keeps it. Nothing is downloaded without a yes, and
 /// nothing is kept when the download fails.
 pub fn update_prices(
@@ -384,14 +426,13 @@ pub fn update_prices(
     output: &mut dyn Write,
     today: &str,
 ) -> Outcome {
-    let url = env.var("AIOPTIM_PRICES_URL").unwrap_or(PRICES_URL);
+    let url = prices_url(env);
     writeln!(output, "Your prices are dated {}.", Prices::read(env).date)?;
     if !yes(input, output, &format!("Download newer ones from {url}?"))? {
         writeln!(output, "Nothing downloaded.")?;
         return Ok(());
     }
-    let prices = Prices::from_models_dev(&download::fetch(url)?, today)?;
-    prices.save(env)?;
+    let prices = download_prices(env, today)?;
     writeln!(output, "Saved {} model prices.", prices.models.len())?;
     Ok(())
 }

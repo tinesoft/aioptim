@@ -39,13 +39,17 @@ winres = '0.1'
 
 [dependencies]
 aioptim-core = { path = '../aioptim-core', version = '0.1.0' }
+arboard = { version = '3.7.0', default-features = false }
 chrono = { version = '0.4.46', default-features = false, features = ['std', 'clock'] }
 clap = { version = '4', features = ['derive'] }
+ratatui = '0.29.0'
 # The price download (`aioptim prices update`): rustls on ring, with webpki's roots, so no system
 # TLS library and no C toolchain beyond ring's.
 rustls = { version = '0.23.48', default-features = false, features = ['ring', 'std', 'tls12'] }
 serde_json = '1.0.157'
+unicode-width = '0.2.0'
 ureq = { version = '3.6.0', default-features = false, features = ['gzip', 'rustls-no-provider', 'rustls-webpki-roots'] }
 
 [dev-dependencies]
+insta = '1.49.0'
 tempfile = '3.27.0'

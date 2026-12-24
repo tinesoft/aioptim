@@ -1,0 +1,154 @@
+---
+source: crates/aioptim/tests/tui.rs
+expression: t.snapshot()
+---
+   ▁▃▆ aioptim › xxxxx  9 sessions · 3 projects · last 30 days       1 Fixes   2 Spend   3 Sessions   4 Before/after      ◆ amber
+
+   ╭─┤ Sources · what each harness lets us see ├────────────────────────────────────────────────────────────────────────────────╮
+   │         harness              depth              sessions     what its sessions record                                      │
+   │                                                                                                                            │
+   │▌  cla   Claude Code          ● full                    9     tokens · cache · errors · timing                              │
+   │   cdx   Codex CLI            ● full            not found     tokens · cache · errors · timing                              │
+   │   opc   opencode             ● full            not found     tokens · cache · errors · timing                              │
+   │   kil   Kilo Code            ◐ tokens          not found     tokens · errors                                               │
+   │   qwn   Qwen Code            ◐ tokens       not read yet     tokens · errors                                               │
+   │   gse   goose                ◐ tokens          not found     tokens · errors                                               │
+   │   fdr   Factory Droid        ◐ tokens       not read yet     tokens per session · errors                                   │
+   │   cln   Cline                ◐ tokens          not found     tokens · errors                                               │
+   │   cnt   Continue             ◐ tokens       not read yet     tokens (CLI only) · no message times                          │
+   │   cur   Cursor               ◐ tokens       not read yet     tokens (editor only)                                          │
+   │   cpv   Copilot VS Code      ◐ tokens       not read yet     tokens · timing · exit codes                                  │
+   │   cpc   Copilot CLI          ○ behaviour    not read yet     exit codes · timing                                           │
+   │   grk   Grok Build           ○ behaviour    not read yet     exit codes · usage file unverified                            │
+   │   vib   Vibe                 ○ behaviour    not read yet     errors · tool timing                                          │
+   │   kir   Kiro                 ○ behaviour    not read yet     tool calls · usage unverified                                 │
+   │   agy   Antigravity          ○ behaviour    not read yet     tool calls · step status                                      │
+   │   zed   Zed                  ◐ tokens          not found     tool calls · errors                                           │
+   │   dvn   Devin                ○ behaviour    not read yet     tool calls                                                    │
+   │   aid   Aider                ○ behaviour    not read yet     chat text only                                                │
+   │                                                                                                                            │
+   │                                                                                                                            │
+   │  ● full        Every finding, with token and time savings.                                                                 │
+   │                                                                                                                            │
+   │  ◐ tokens      Every finding the data allows. Savings in tokens, with gaps shown as —.                                     │
+   │                                                                                                                            │
+   │  ○ behaviour   Wandering, steering and correction findings only. No token savings.                                         │
+   │                                                                                                                            │
+   │                                                                                                                            │
+   │  Session stores are read, never written. Databases are read from a copy.                                                   │
+   │                                                                                                                            │
+   ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+   ↑↓ move · esc back                                                                    ` screens  S sources  s settings  ? help
+
+   ▲ 4 open findings   ✓ 1 fix applied   ◉ 1/19 harnesses found       secrets hidden · offline · session stores are never changed
+
+ 0: 0×3 1×3 0×1 1×7 0×1 2×1 0×1 3×5 0×2 3×1 0×1 3×8 0×1 3×1 0×1 3×1 0×1 3×8 0×1 3×1 0×1 3×4 0×1 3×2 0×1 3×4 0×7 3×1 0×1 3×5 0×3 3×1 0×1 3×5 0×3 3×1 0×1 3×8 0×3 3×1 0×1 3×12 0×6 4×1 0×1 3×5 0×3
+ 1: 5×132
+ 2: 5×3 6×3 7×1 8×7 7×1 8×1 7×1 8×4 7×1 8×4 7×1 8×7 7×1 8×4 7×1 8×2 7×1 8×3 7×1 6×82 5×3
+ 3: 5×3 6×1 9×9 10×7 9×14 10×5 9×14 10×8 9×5 10×4 9×1 10×3 9×1 10×8 9×1 10×6 9×38 6×1 5×3
+ 4: 5×3 6×1 5×124 6×1 5×3
+ 5: 5×3 6×1 11×1 12×1 13×1 14×3 13×1 12×2 15×6 16×1 15×4 12×10 17×1 12×1 17×4 12×20 18×1 12×5 19×6 12×1 19×1 12×1 19×5 12×1 19×1 12×1 19×6 12×1 19×1 12×1 19×6 12×30 6×1 5×3
+ 6: 5×3 6×1 5×2 20×1 21×3 20×1 5×2 22×5 5×1 22×3 5×12 23×1 5×1 23×4 5×12 24×3 5×1 24×5 5×5 25×6 5×1 25×1 5×1 25×5 5×1 25×1 5×1 25×6 5×1 25×1 5×1 25×6 5×30 6×1 5×3
+ 7: 5×3 6×1 5×2 26×1 27×3 26×1 5×2 22×8 5×13 23×1 5×1 23×4 5×12 24×3 5×1 24×5 5×5 25×6 5×1 25×1 5×1 25×5 5×1 25×1 5×1 25×6 5×1 25×1 5×1 25×6 5×30 6×1 5×3
+ 8: 5×3 6×1 5×2 28×1 29×3 28×1 5×2 22×4 5×1 22×4 5×12 30×1 5×1 30×6 5×10 24×3 5×1 24×5 5×5 25×6 5×1 25×1 5×1 25×6 5×47 6×1 5×3
+ 9: 5×3 6×1 5×2 31×1 32×3 31×1 5×2 22×4 5×1 22×4 5×12 30×1 5×1 30×6 5×7 24×3 5×1 24×4 5×1 24×3 5×5 25×6 5×1 25×1 5×1 25×6 5×47 6×1 5×3
+10: 5×3 6×1 5×2 33×1 34×3 33×1 5×2 22×5 5×16 30×1 5×1 30×6 5×10 24×3 5×1 24×5 5×5 25×6 5×1 25×1 5×1 25×6 5×47 6×1 5×3
+11: 5×3 6×1 5×2 35×1 36×3 35×1 5×2 22×7 5×1 22×5 5×8 30×1 5×1 30×6 5×7 24×3 5×1 24×4 5×1 24×3 5×5 25×6 5×1 25×3 5×1 25×7 5×1 25×1 5×1 25×6 5×35 6×1 5×3
+12: 5×3 6×1 5×2 37×1 38×3 37×1 5×2 22×5 5×16 30×1 5×1 30×6 5×10 24×3 5×1 24×5 5×5 25×6 5×1 25×1 5×1 25×6 5×47 6×1 5×3
+13: 5×3 6×1 5×2 39×1 40×3 39×1 5×2 22×8 5×13 30×1 5×1 30×6 5×7 24×3 5×1 24×4 5×1 24×3 5×5 25×6 5×1 25×4 5×1 25×5 5×1 25×1 5×1 25×2 5×1 25×7 5×1 25×5 5×26 6×1 5×3
+14: 5×3 6×1 5×2 41×1 42×3 41×1 5×2 22×6 5×15 30×1 5×1 30×6 5×7 24×3 5×1 24×4 5×1 24×3 5×5 25×6 5×1 25×7 5×1 25×5 5×42 6×1 5×3
+15: 5×3 6×1 5×2 43×1 44×3 43×1 5×2 22×7 5×1 22×2 5×1 22×4 5×6 30×1 5×1 30×6 5×7 24×3 5×1 24×4 5×1 24×3 5×5 25×6 5×1 25×1 5×1 25×6 5×1 25×1 5×1 25×4 5×1 25×5 5×34 6×1 5×3
+16: 5×3 6×1 5×2 45×1 46×3 45×1 5×2 22×7 5×1 22×3 5×10 25×1 5×1 25×9 5×4 24×3 5×1 24×4 5×1 24×3 5×5 25×4 5×1 25×5 5×1 25×1 5×1 25×6 5×43 6×1 5×3
+17: 5×3 6×1 5×2 47×1 48×3 47×1 5×2 22×4 5×1 22×5 5×11 25×1 5×1 25×9 5×4 24×3 5×1 24×4 5×1 24×3 5×5 25×4 5×1 25×5 5×1 25×1 5×1 25×5 5×1 25×4 5×1 25×10 5×28 6×1 5×3
+18: 5×3 6×1 5×2 49×1 50×3 49×1 5×2 22×4 5×17 25×1 5×1 25×9 5×4 24×3 5×1 24×4 5×1 24×3 5×5 25×6 5×1 25×1 5×1 25×4 5×1 25×6 5×42 6×1 5×3
+19: 5×3 6×1 5×2 51×1 52×3 51×1 5×2 22×4 5×17 25×1 5×1 25×9 5×4 24×3 5×1 24×4 5×1 24×3 5×5 25×4 5×1 25×5 5×1 25×1 5×1 25×5 5×1 25×10 5×33 6×1 5×3
+20: 5×3 6×1 5×2 53×1 54×3 53×1 5×2 22×11 5×10 25×1 5×1 25×9 5×4 24×3 5×1 24×4 5×1 24×3 5×5 25×4 5×1 25×5 5×1 25×1 5×1 25×4 5×1 25×6 5×38 6×1 5×3
+21: 5×3 6×1 5×2 55×1 56×3 55×1 5×2 22×3 5×18 30×1 5×1 30×6 5×10 24×3 5×1 24×5 5×5 25×4 5×1 25×5 5×1 25×1 5×1 25×6 5×43 6×1 5×3
+22: 5×3 6×1 5×2 57×1 58×3 57×1 5×2 22×5 5×16 25×1 5×1 25×9 5×4 24×3 5×1 24×4 5×1 24×3 5×5 25×4 5×1 25×5 5×52 6×1 5×3
+23: 5×3 6×1 5×2 59×1 60×3 59×1 5×2 22×5 5×16 25×1 5×1 25×9 5×4 24×3 5×1 24×4 5×1 24×3 5×5 25×4 5×1 25×4 5×1 25×4 5×48 6×1 5×3
+24: 5×3 6×1 5×124 6×1 5×3
+25: 5×3 6×1 5×124 6×1 5×3
+26: 5×3 6×1 5×2 61×1 7×1 61×4 5×8 25×5 5×1 25×8 5×1 25×4 5×1 25×5 5×1 25×3 5×1 25×4 5×1 25×8 5×65 6×1 5×3
+27: 5×3 6×1 5×124 6×1 5×3
+28: 5×3 6×1 5×2 62×1 7×1 62×6 5×6 25×5 5×1 25×7 5×1 25×3 5×1 25×4 5×1 25×7 5×1 25×7 5×1 25×2 5×1 25×7 5×1 25×4 5×1 25×4 5×1 25×5 5×1 25×2 5×1 25×2 5×37 6×1 5×3
+29: 5×3 6×1 5×124 6×1 5×3
+30: 5×3 6×1 5×2 63×1 7×1 63×9 5×3 25×10 5×1 25×8 5×1 25×3 5×1 25×10 5×1 25×8 5×1 25×5 5×1 25×2 5×1 25×5 5×1 25×8 5×41 6×1 5×3
+31: 5×3 6×1 5×124 6×1 5×3
+32: 5×3 6×1 5×124 6×1 5×3
+33: 5×3 6×1 5×2 25×7 5×1 25×6 5×1 25×3 5×1 25×5 5×1 25×5 5×1 25×8 5×1 25×9 5×1 25×3 5×1 25×4 5×1 25×4 5×1 25×1 5×1 25×5 5×51 6×1 5×3
+34: 5×3 6×1 5×124 6×1 5×3
+35: 5×3 6×126 5×3
+36: 5×132
+37: 5×3 8×2 5×1 25×4 5×1 24×1 5×1 8×3 5×1 25×4 5×68 8×1 5×1 25×7 5×2 8×1 5×1 25×7 5×2 8×1 5×1 25×8 5×2 8×1 5×1 25×4 5×3
+38: 5×132
+39: 64×3 65×1 64×1 66×1 64×1 67×4 64×1 67×8 64×3 65×1 64×1 66×1 64×1 67×3 64×1 67×7 64×3 65×1 64×1 66×4 64×1 67×9 64×1 67×5 64×7 67×7 64×1 67×6 64×1 67×1 64×1 67×7 64×1 67×1 64×1 67×7 64×1 67×6 64×1 67×3 64×1 67×5 64×1 67×7 64×3
+
+0: space on #0B0B0E
+1: #E6B552 on #0B0B0E bold
+2: #777784 on #0B0B0E
+3: #9A9AA5 on #0B0B0E
+4: #E6B552 on #0B0B0E
+5: space on #101013
+6: #E6B552 on #101013
+7: space on #101013 bold
+8: #E6B552 on #101013 bold
+9: space on #1C1C23
+10: #9A9AA5 on #1C1C23
+11: #E6B552 on #23232E
+12: space on #23232E
+13: space on #45210F bold
+14: #F2A57E on #45210F bold
+15: #F0F0F5 on #23232E bold
+16: space on #23232E bold
+17: #84D48F on #23232E
+18: #D7D7DC on #23232E
+19: #9A9AA5 on #23232E
+20: space on #0F3A31 bold
+21: #8FE0C9 on #0F3A31 bold
+22: #D7D7DC on #101013
+23: #84D48F on #101013
+24: #777784 on #101013
+25: #9A9AA5 on #101013
+26: space on #173A12 bold
+27: #9DDF8C on #173A12 bold
+28: space on #263A14 bold
+29: #B0D98C on #263A14 bold
+30: #E3B673 on #101013
+31: space on #2A3D1C bold
+32: #C4EAA6 on #2A3D1C bold
+33: space on #143C30 bold
+34: #9FE6C9 on #143C30 bold
+35: space on #143A2F bold
+36: #93DBC0 on #143A2F bold
+37: space on #123A26 bold
+38: #8FE2B4 on #123A26 bold
+39: space on #383F1B bold
+40: #D8EEA8 on #383F1B bold
+41: space on #102F4F bold
+42: #8CBCF0 on #102F4F bold
+43: space on #3A2C57 bold
+44: #D9C8F7 on #3A2C57 bold
+45: space on #2C1F47 bold
+46: #C3A8F2 on #2C1F47 bold
+47: space on #2F2F38 bold
+48: #D9D9E2 on #2F2F38 bold
+49: space on #47161F bold
+50: #F497A6 on #47161F bold
+51: space on #1A2350 bold
+52: #A9B9F6 on #1A2350 bold
+53: space on #4A3A12 bold
+54: #F6DCA2 on #4A3A12 bold
+55: space on #25303F bold
+56: #B9CAE2 on #25303F bold
+57: space on #0F3546 bold
+58: #93D3F0 on #0F3546 bold
+59: space on #2B3A12 bold
+60: #BDE38F on #2B3A12 bold
+61: #84D48F on #101013 bold
+62: #E3B673 on #101013 bold
+63: #9A9AA5 on #101013 bold
+64: space on #16161B
+65: #E6B552 on #16161B
+66: #D7D7DC on #16161B bold
+67: #9A9AA5 on #16161B

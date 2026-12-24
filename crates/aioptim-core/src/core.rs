@@ -84,6 +84,11 @@ impl Aioptim {
         &self.prices
     }
 
+    /// Whether no session was ever measured.
+    pub fn is_new(&self) -> Result<bool> {
+        self.db.is_empty()
+    }
+
     /// Reads the store files that are new or changed since the last scan.
     pub fn scan(&mut self, on_progress: &mut dyn FnMut(Progress)) -> Result<ScanSummary> {
         let temp = self.db.snapshots();
