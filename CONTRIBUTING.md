@@ -206,14 +206,17 @@ models that term (a test rig is not a `Harness`).
 
 1. Find it in the spec's _Detections_ (`.scratch/aioptim/spec.md`). A rule that isn't there goes in
    the spec first.
-2. Write it in `crates/aioptim-core/src/rules/`. It gets one session's `Timeline` and returns hits:
+2. A rule about what a session did goes in `crates/aioptim-core/src/rules/`. It gets one session's `Timeline` and returns hits:
    a subject, a count, what was wasted and a short label. Name the subject so the same problem
    matches across sessions.
+   A rule about the setup (agent files, add-ons, hooks, CI) goes in `findings/setup_rules.rs`. It reads
+   the files as they are now, and asks the sessions what they used through facts (ADR 0005).
 3. Add its `RuleId`, and its place in `rules::detect`. A tool call belongs to the first rule that
    claims it (ADR 0003).
-4. Add its title, its reason and its fix in `findings.rs`. Prefer a check over a line in an agent
-   file: the line costs tokens in every session. Write a line as one positive instruction.
-5. Test it in `tests/rules.rs`: a session that fires it, one just under its limit, and one that must
+4. Add its title, its reason and its fix in `findings/describe.rs`. Prefer a check over a line in an agent
+   file: the line costs tokens in every session, which is taken off the saving. Write a line as one
+   positive instruction. Give the change as `Edit`s; without any, the fix becomes a brief.
+5. Test it in the `tests/rules*.rs` file of its group: a session that fires it, one just under its limit, and one that must
    stay silent. If the rule can be wrong, make the finding `possible` and say why.
 6. Bump `READER_VERSION` in `db.rs`, so sessions already measured are read again.
 

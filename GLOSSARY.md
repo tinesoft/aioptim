@@ -61,6 +61,11 @@ A check that runs offline and says what was wasted, on what and how often (re-re
 A line a project gives its agents is an instruction, not a rule.
 _Avoid_: Detector, heuristic, detection
 
+**Fact**:
+Something a session loaded, used, touched or ran, kept as a hash. It lets a rule find what no session
+does.
+_Avoid_: Event, usage
+
 **Hit**:
 One rule firing on one subject in one session.
 _Avoid_: Match, occurrence
@@ -101,7 +106,8 @@ _Avoid_: Severity, priority
 ### Fixes
 
 **Fix**:
-What to change: a check, a pointer, a skill, an instruction (a "rule" fix) or a habit.
+What to change: a check, a setting (a "config" fix), a pointer, a skill, an instruction (a "rule" fix)
+or a habit.
 _Avoid_: Suggestion, recommendation
 
 **Check**:
@@ -110,12 +116,30 @@ A hook, script, lint rule or CI job. It costs no tokens and can't be ignored, so
 **Pointer**:
 A line in an agent file that says when to read something, instead of repeating it.
 
+**Edit**:
+One change to one file that a fix makes, as data that can be applied.
+_Avoid_: Patch, diff (which is how it is shown)
+
+**Brief**:
+A fix written as a task to copy to a harness, when aioptim can't make the edits itself.
+_Avoid_: Prompt, instructions
+
 **Habit**:
 Advice to the user, with no file to change.
 
 **Agent file**:
 A file a harness loads into every session: `AGENTS.md`, `CLAUDE.md`.
 _Avoid_: Steering file, memory file, rules file
+
+**Add-on**:
+Something the user adds to a harness that the model can use: an MCP server, a skill or command, or a
+subagent definition.
+_Avoid_: Plugin, extension, tool
+
+**Global setup**:
+The user's own agent files, add-ons and settings, which every project loads. Findings about it have a
+section of their own.
+_Avoid_: User config, home setup
 
 **Always loaded**:
 Text that costs tokens in every session, whether or not it is useful there.

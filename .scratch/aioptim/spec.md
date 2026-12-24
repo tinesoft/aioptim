@@ -84,13 +84,13 @@ There are 28 offline rules in four groups, plus four judgements only the LLM ret
 | Re-read | The same file range is read 3+ times in a session, unchanged | Pointer |
 | Big output | One tool result is over 10k tokens, and the command does more than show files or diffs (“possible” for MCP tools, and when several commands share the line) | Quieter command |
 | Whole read | A file over 1,500 lines is read whole | Rule: search first |
-| Unused MCP | A configured server is never called in 10+ sessions | Remove from config |
+| Unused MCP | A configured server is never called in 10+ sessions that loaded it (“possible” when that isn’t recorded). The saving shows as unknown | Remove from config |
 | Unused skill | A skill, agent or command is never used in 10+ sessions | Make it manual only |
 | Cache gap | The cached context is written again after an idle pause | Habit |
 | Cache break | The cached context is written again with no pause, such as after a model change, but not after a usage limit | Habit |
-| Marathon | Over 150k tokens of context are carried into an unrelated task | Habit |
-| Oversized model | A costly model does short, simple sessions (always “possible”) | Default model setting |
-| Costly subagent | A subagent repeats its parent’s reads, or uses 20 times more tokens than it returns | Rule |
+| Marathon | Over 150k tokens of context are carried into an unrelated task: after a prompt, the edits share no file with the ones before (always “possible”) | Habit |
+| Oversized model | A costly model does 5+ short, simple sessions (always “possible”) | Default model setting |
+| Costly subagent | A subagent reads 3+ files its parent read too, or only searches and reads and takes in 20 times more tokens than it returns (always “possible”) | Rule |
 
 ### Wandering and slow work
 
@@ -98,25 +98,25 @@ There are 28 offline rules in four groups, plus four judgements only the LLM ret
 | --- | --- | --- |
 | Long search | 15+ search and read calls come before the first edit, ending in the same folder each time | Pointer |
 | Retry loop | The same command fails 3+ times with the same error | Check or script |
-| Edit and revert | A file goes back to an earlier version 2+ times | Pointer to the constraint |
-| Empty search | 5+ searches in a session find nothing | Pointer |
+| Edit and revert | A file goes back to an earlier version 2+ times in a session (always “possible”) | Pointer to the constraint |
+| Empty search | 5+ searches in a session find nothing before the first edit | Pointer |
 | Slow command | A command over 60 seconds runs 3+ times in a session. It is named after the first part of the line that does real work; waiting for another job does not count | Narrower command, or a quicker Git hook |
-| Serial calls | 4+ independent read-only calls run one by one | Rule |
-| Approval wait | The same harmless command waits for permission in 5+ sessions | Permission setting |
+| Serial calls | 4+ files are read one by one, with nothing between them (always “possible”) | Rule |
+| Approval wait | The same harmless command waits 10+ seconds for permission in 5+ sessions | Permission setting |
 
 ### Steering files and guardrails
 
 | Rule | Fires when | Usual fix |
 | --- | --- | --- |
-| Sprawl | Always-loaded files pass 2,000 tokens and a section is unused in 90% of sessions | Move behind a pointer |
+| Sprawl | Always-loaded files pass 2,000 tokens and a section that names files or commands is unused in 90% of 10+ sessions (always “possible”) | Move behind a pointer |
 | Duplicate | The same lines are in two files loaded together | Single source |
 | Cached lookup | Lines restate package scripts, config or the folder layout | Remove |
 | Stale line | A named path, script or command no longer exists | Correct or remove |
-| Bare prohibition | A “don’t” has no positive instruction beside it | Add the target behaviour |
-| Unread pointer | A referenced doc held the answer, but was not opened | Sharper wording |
+| Bare prohibition | A “don’t” has no positive instruction beside it (always “possible”) | Add the target behaviour |
+| Unread pointer | A referenced doc names the folder where long searches ended, but was not opened (“possible”) | Sharper wording |
 | No guardrail | Lint, type or test scripts exist, but no hook or CI job runs them | Hook or CI job |
 | Broken guardrail | A hook or CI job calls a missing script | Repair |
-| Late check | CI or a later turn finds errors a commit check would catch | Hook |
+| Late check | A lint, format or type check, or a CI log the session reads, fails after a commit with no edit in between | Hook |
 
 ### Repeated corrections
 
@@ -124,6 +124,8 @@ There are 28 offline rules in four groups, plus four judgements only the LLM ret
 | --- | --- | --- |
 | Repeated correction | Similar corrections appear in 2+ sessions (always “possible”) | Check, else review standard |
 | Repeated context | The same block of 10+ lines is pasted in 3+ sessions | Skill or doc |
+
+Findings about the user’s own setup, or seen in several projects, are in a global section.
 
 ### Only the retro can judge
 

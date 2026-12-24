@@ -16,7 +16,7 @@ The spec is `.scratch/aioptim/spec.md`, a copy of the doc https://claude.ai/arti
 | `C(k)` colour keys, `theme` / `accent`       | `crates/aioptim/src/theme.rs`; not built yet                    |
 | `press(k)`, `onKey`, `modal` names           | the TUI's key handling and modal stack; not built yet           |
 | `H` table (harness chips, tiers)             | `harnesses!` in `crates/aioptim-core/src/model.rs`              |
-| `F` list (titles, reasons, fixes)            | `describe` and `fix` in `crates/aioptim-core/src/findings.rs`   |
+| `F` list (titles, reasons, fixes)            | `crates/aioptim-core/src/findings/describe.rs` and `setup_rules.rs` |
 
 Grep the local copy when it is current. When the design changed in the artifact, sync it first.
 
