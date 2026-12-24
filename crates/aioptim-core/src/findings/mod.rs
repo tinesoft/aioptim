@@ -22,10 +22,16 @@ use crate::{Env, Result};
 
 mod describe;
 mod measure;
+mod sessions;
 mod setup_rules;
+mod spend;
 
 use describe::{describe, fix, stronger};
 pub use measure::{AppliedFix, FixResult};
+pub(crate) use sessions::sessions;
+pub use sessions::{Activity, SessionReport};
+pub(crate) use spend::spend;
+pub use spend::{HarnessSpend, ProjectSpend, Spend};
 
 /// Which sessions to look at.
 #[derive(Debug, Clone, Default)]
@@ -281,38 +287,12 @@ pub(crate) fn report(
         .into_iter()
         .map(|a| (a.finding.clone(), a))
         .collect();
-    let rows: Vec<&SessionRow> = all
-        .iter()
+    let rows: Vec<&SessionRow> = of_harnesses(&all, filter)
+        .into_iter()
         .filter(|r| filter.since.is_none_or(|since| r.updated >= since))
-        .filter(|r| filter.harnesses.is_empty() || filter.harnesses.contains(&r.harness))
         .collect();
-    let mut projects: BTreeMap<&str, Vec<&SessionRow>> = BTreeMap::new();
-    for row in &rows {
-        projects.entry(&row.project).or_default().push(row);
-    }
-    if let Some(wanted) = &filter.project {
-        // From a folder that no session ran in, such as `src`, show the project around it.
-        let inside = |p: &str| !p.is_empty() && Path::new(p).starts_with(wanted);
-        let around = projects
-            .keys()
-            .copied()
-            .filter(|p| !p.is_empty() && wanted.starts_with(p))
-            .max_by_key(|p| p.len());
-        let any_inside = projects.keys().any(|p| inside(p));
-        projects.retain(|p, _| {
-            if any_inside {
-                inside(p)
-            } else {
-                Some(*p) == around
-            }
-        });
-    }
-    let mut reader = Reader {
-        db,
-        opened: HashMap::new(),
-        parsed: HashMap::new(),
-        read: HashMap::new(),
-    };
+    let projects = by_project(&rows, filter);
+    let mut reader = Reader::new(db);
     let scope = |path, rows, global| setting.scope(path, rows, global, filter.min_sessions);
     let shared = in_several_projects(&rows);
     let mut out = vec![];
@@ -337,6 +317,42 @@ pub(crate) fn report(
         projects: out,
         global,
     })
+}
+
+/// The sessions of the harnesses asked for.
+fn of_harnesses<'a>(rows: &'a [SessionRow], filter: &Filter) -> Vec<&'a SessionRow> {
+    rows.iter()
+        .filter(|r| filter.harnesses.is_empty() || filter.harnesses.contains(&r.harness))
+        .collect()
+}
+
+/// The sessions by project, of the projects asked for.
+fn by_project<'a>(
+    rows: &[&'a SessionRow],
+    filter: &Filter,
+) -> BTreeMap<&'a str, Vec<&'a SessionRow>> {
+    let mut projects: BTreeMap<&str, Vec<&SessionRow>> = BTreeMap::new();
+    for row in rows {
+        projects.entry(&row.project).or_default().push(row);
+    }
+    if let Some(wanted) = &filter.project {
+        // From a folder that no session ran in, such as `src`, show the project around it.
+        let inside = |p: &str| !p.is_empty() && Path::new(p).starts_with(wanted);
+        let around = projects
+            .keys()
+            .copied()
+            .filter(|p| !p.is_empty() && wanted.starts_with(p))
+            .max_by_key(|p| p.len());
+        let any_inside = projects.keys().any(|p| inside(p));
+        projects.retain(|p, _| {
+            if any_inside {
+                inside(p)
+            } else {
+                Some(*p) == around
+            }
+        });
+    }
+    projects
 }
 
 /// The subjects that sessions of several projects share: those belong to the user's own setup.
@@ -409,6 +425,7 @@ impl<'a> Scope<'a> {
             };
             found.push(self.finding(rule, &hit.subject, said, &seen, evidence));
         }
+        found.retain(|f| !self.config.ignored.contains(&f.id));
         found.retain_mut(|f| self.pays(f));
         for f in &mut found {
             f.impact = impact(&f.saving);
@@ -760,7 +777,16 @@ struct Reader<'a> {
     read: HashMap<i64, Option<(Session, Vec<Hit>)>>,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(db: &'a Db) -> Reader<'a> {
+        Reader {
+            db,
+            opened: HashMap::new(),
+            parsed: HashMap::new(),
+            read: HashMap::new(),
+        }
+    }
+
     /// The hit in the first session that still exists, and the sessions that show it.
     fn evidence(
         &mut self,

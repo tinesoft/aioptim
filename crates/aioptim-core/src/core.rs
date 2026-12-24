@@ -10,7 +10,7 @@ use crate::adapters::{self, Adapter, AdapterWarning, ReadFile, StoreFile};
 use crate::apply::{self, Backups, Preview, UndoPreview};
 use crate::config::Config;
 use crate::db::{Db, Stamp};
-use crate::findings::{self, AppliedFix, Filter, Finding, Report};
+use crate::findings::{self, AppliedFix, Filter, Finding, Report, SessionReport, Spend};
 use crate::fix::FixKind;
 use crate::model::{Event, HarnessId, Session, Tier};
 use crate::prices::Prices;
@@ -143,6 +143,22 @@ impl Aioptim {
     /// What to change, by project, most valuable first.
     pub fn findings(&self, filter: &Filter) -> Result<Report> {
         findings::report(&self.env, &self.db, &self.config, &self.prices, filter)
+    }
+
+    /// Where the tokens went, by day, project and harness.
+    pub fn spend(&self, filter: &Filter) -> Result<Spend> {
+        findings::spend(&self.db, &self.config, &self.prices, filter)
+    }
+
+    /// The sessions with the most avoidable work, at most `limit`. `report` says what is
+    /// avoidable: it must come from the same filter.
+    pub fn sessions(
+        &self,
+        filter: &Filter,
+        report: &Report,
+        limit: usize,
+    ) -> Result<Vec<SessionReport>> {
+        findings::sessions(&self.db, &self.prices, filter, report, limit)
     }
 
     /// What the fix of a finding would write, to show before asking. Nothing is written.

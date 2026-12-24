@@ -1,11 +1,11 @@
 //! The local database: numbers about each session, kept after the harness deletes the session
 //! (ADR 0002). It holds no session text, command or prompt: a hit's subject is only a hash.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, NaiveDate, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::adapters::StoreFile;
@@ -15,7 +15,7 @@ use crate::rules::{Found, RuleId, Waste};
 use crate::Result;
 
 /// Bump when an adapter or a rule reads a session differently: every store file is read again.
-const READER_VERSION: i64 = 7;
+const READER_VERSION: i64 = 8;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS files (
@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS usage (
     calls INTEGER NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL,
     cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, cache_write_1h INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS usage_session ON usage(session);
+CREATE TABLE IF NOT EXISTS daily (
+    session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, day INTEGER NOT NULL,
+    model TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL,
+    cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, cache_write_1h INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS daily_session ON daily(session);
 CREATE TABLE IF NOT EXISTS hits (
     session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, rule TEXT NOT NULL,
     subject INTEGER NOT NULL, count INTEGER NOT NULL, entered INTEGER NOT NULL,
@@ -103,6 +108,9 @@ pub(crate) struct SessionRow {
     pub usage: Vec<(String, u64, Usage)>,
     pub hits: Vec<HitRow>,
 }
+
+/// The tokens of one local day and model.
+pub(crate) type DayUsage = (NaiveDate, String, Usage);
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct HitRow {
@@ -254,6 +262,32 @@ impl Db {
         Ok(out)
     }
 
+    /// The tokens of each session by local day and model, by row id. Sessions measured before
+    /// this was kept have none.
+    pub fn daily(&self) -> Result<HashMap<i64, Vec<DayUsage>>> {
+        let mut s = self.conn.prepare(
+            "SELECT session, day, model, input, output, cache_read, cache_write, cache_write_1h
+             FROM daily",
+        )?;
+        let mut out: HashMap<i64, Vec<DayUsage>> = HashMap::new();
+        let mut rows = s.query([])?;
+        while let Some(r) = rows.next()? {
+            let Some(day) = NaiveDate::from_epoch_days(r.get(1)?) else {
+                continue;
+            };
+            let usage = Usage {
+                input: r.get(3)?,
+                output: r.get(4)?,
+                cache_read: r.get(5)?,
+                cache_write: r.get(6)?,
+                cache_write_1h: r.get(7)?,
+            };
+            let days = out.entry(r.get(0)?).or_default();
+            days.push((day, r.get(2)?, usage));
+        }
+        Ok(out)
+    }
+
     /// The sessions that hold a fact, by row id.
     pub fn holders(&self, fact: Fact) -> Result<HashSet<i64>> {
         let mut s = self
@@ -372,8 +406,9 @@ impl Writer<'_> {
         )?;
         let id = self.conn.last_insert_rowid();
         let mut usage: Vec<(&str, u64, Usage)> = vec![];
+        let mut daily: BTreeMap<(i32, &str), Usage> = BTreeMap::new();
         for event in &session.events {
-            let (model, calls, u) = match event {
+            let (model, calls, u, ts) = match event {
                 Event::Call(call) => {
                     if let Some(call_id) = &call.id {
                         self.conn.execute(
@@ -382,20 +417,19 @@ impl Writer<'_> {
                         )?;
                     }
                     let Some(u) = call.usage else { continue };
-                    (&call.model, 1, u)
+                    (&call.model, 1, u, call.ts)
                 }
-                // Nothing says how many calls it covers.
-                Event::Total { model, usage } => (model, 0, *usage),
+                // Nothing says how many calls it covers, or on which days.
+                Event::Total { model, usage } => (model, 0, *usage, None),
                 _ => continue,
             };
+            let ts = ts.unwrap_or(session.updated);
+            let day = ts.with_timezone(&Local).date_naive().to_epoch_days();
+            daily.entry((day, model)).or_default().add(u);
             match usage.iter_mut().find(|(m, ..)| m == model) {
                 Some((_, n, sum)) => {
                     *n += calls;
-                    sum.input += u.input;
-                    sum.output += u.output;
-                    sum.cache_read += u.cache_read;
-                    sum.cache_write += u.cache_write;
-                    sum.cache_write_1h += u.cache_write_1h;
+                    sum.add(u);
                 }
                 None => usage.push((model, calls, u)),
             }
@@ -407,6 +441,21 @@ impl Writer<'_> {
                     id,
                     model,
                     n,
+                    u.input,
+                    u.output,
+                    u.cache_read,
+                    u.cache_write,
+                    u.cache_write_1h
+                ],
+            )?;
+        }
+        for ((day, model), u) in daily {
+            self.conn.execute(
+                "INSERT INTO daily VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    id,
+                    day,
+                    model,
                     u.input,
                     u.output,
                     u.cache_read,

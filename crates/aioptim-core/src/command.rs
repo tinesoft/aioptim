@@ -772,6 +772,26 @@ pub(crate) fn is_check(name: &str) -> bool {
         })
 }
 
+/// Whether a command, as `Line::names` has it, runs tests.
+pub(crate) fn is_test(name: &str) -> bool {
+    name.split([' ', ':']).any(|w| {
+        matches!(
+            w,
+            "test"
+                | "tests"
+                | "nextest"
+                | "pytest"
+                | "jest"
+                | "vitest"
+                | "mocha"
+                | "playwright"
+                | "rspec"
+                | "phpunit"
+                | "ctest"
+        )
+    })
+}
+
 /// The script files a line runs: `./scripts/a.sh`, and what it gives an interpreter.
 pub(crate) fn scripts(line: &str) -> Vec<String> {
     commands(line)

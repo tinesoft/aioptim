@@ -19,12 +19,13 @@ mod rules;
 mod setup;
 
 pub use apply::{DiffLine, FileChange, FileDiff, LaterEdits, Preview, UndoPreview};
-pub use config::Config;
+pub use config::{Accent, Config, OpenOn, ThemeMode};
 pub use core::{Aioptim, Progress, ScanSummary, SourceReport};
 pub use env::Env;
 pub use error::{Error, Result};
 pub use findings::{
-    AppliedFix, Evidence, Filter, Finding, FixResult, Impact, ProjectReport, Report, Saving,
+    Activity, AppliedFix, Evidence, Filter, Finding, FixResult, HarnessSpend, Impact,
+    ProjectReport, ProjectSpend, Report, Saving, SessionReport, Spend,
 };
 pub use fix::{Change, Edit, Fix, FixKind, LineChange};
 pub use model::{HarnessId, HarnessInfo, Tier};

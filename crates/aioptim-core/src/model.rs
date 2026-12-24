@@ -220,6 +220,14 @@ impl Usage {
         self.input + self.cache_read + self.cache_write + self.cache_write_1h
     }
 
+    pub fn add(&mut self, o: Usage) {
+        self.input += o.input;
+        self.output += o.output;
+        self.cache_read += o.cache_read;
+        self.cache_write += o.cache_write;
+        self.cache_write_1h += o.cache_write_1h;
+    }
+
     /// Field by field: a harness can record one call several times while it streams.
     pub fn max(self, o: Usage) -> Usage {
         Usage {
