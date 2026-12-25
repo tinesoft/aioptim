@@ -23,8 +23,8 @@ the sessions behind it, an estimated saving and a fix.
 
 > [!NOTE]
 > **Early version.** It reads the sessions of [19 harnesses](#harnesses), but only Claude Code has been
-> checked on real sessions, and no [retro](#retro) has run on a real harness yet. It is not on npm or
-> crates.io yet.
+> checked on real sessions, and a [retro](#retro) has only been run with Claude Code. It is not on npm
+> or crates.io yet.
 
 ## Install
 
@@ -204,8 +204,9 @@ The harness runs in an empty folder with its tools turned off, as far as it can 
 | opencode    | All denied                               | Its plugins and MCP servers may still start, and it records the session. Versions 1 and 2 only |
 
 An answer from Codex CLI or opencode that used a tool is thrown away. Whatever a retro proposes is a
-diff that you confirm, and its fixes aren't measured before and after. **No retro has run on a real
-harness yet**: the flags come from each harness's documentation, and the tests use a fake one.
+diff that you confirm, and its fixes aren't measured before and after. **A retro has only been
+run for real with Claude Code**: for Codex CLI and opencode, the flags come from their documentation,
+and the tests use a fake harness.
 
 ## Your data
 

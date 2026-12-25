@@ -8,7 +8,8 @@ documents. The core prepares what is sent and checks the answer; only the binary
 ## How each harness is started
 
 Checked in December 2026 against the documentation, and for Codex and opencode against the source of
-the version named. No test, and no one yet, has run a retro on a real harness: see ticket 06.
+the version named. Retros have run for real with Claude Code only, and the
+tests use a fake harness: see ticket 06.
 
 - **Claude Code** (2.1.358) turns every tool off. `--tools ""` removes the built-in ones.
   `--safe-mode` leaves out hooks, plugins, MCP servers and agent files, and keeps the sign-in.
