@@ -170,13 +170,16 @@ fn fixes(c: &mut Canvas, app: &App, b: Rect) {
         c.text(x, y + 1, doubt, doubt_fg, None, false);
 
         c.rt(sessions, y, &f.sessions.to_string(), p.dim, None, false);
+        // Blank, as a dash says that the harness doesn't record it.
         let share = match f.saving.token_share {
+            _ if f.has_no_estimate() => String::new(),
             None => "—".to_owned(),
             Some(s) if s * 100.0 < 0.05 => "·".to_owned(),
             Some(s) => format!("−{:.1}%", s * 100.0),
         };
         c.rt(tokens, y, &share, p.fg, None, false);
         let less = match (f.saving.time_share, f.saving.ms) {
+            _ if f.has_no_estimate() => String::new(),
             (None, _) => "—".to_owned(),
             (_, 0) => "·".to_owned(),
             (_, ms) => format!("−{}", time(ms)),

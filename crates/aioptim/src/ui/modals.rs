@@ -15,7 +15,7 @@ pub(super) fn draw(c: &mut Canvas, app: &App, modal: Modal) {
     match modal {
         Modal::Help => help(c),
         Modal::Quit => quit(c),
-        Modal::Palette => palette(c, app),
+        Modal::Commands => commands(c, app),
         Modal::Prices => prices(c, app),
         Modal::Retro => {
             if let Some(asked) = &app.retro {
@@ -113,17 +113,17 @@ fn quit(c: &mut Canvas) {
     button(c, next, b.y + 5, "esc stay", false, ESC);
 }
 
-fn palette(c: &mut Canvas, app: &App) {
+fn commands(c: &mut Canvas, app: &App) {
     // At the smallest size, 100×30, every command still has its row.
     let h = (c.rows() - 3).min(28);
     let b = open(c, 66, h, "Command palette");
     let p = c.p;
     let (x, right) = (b.x + 3, b.right() - 3);
     let commands = app.commands();
-    let picked = app.picked_command(commands.len());
+    let picked = app.picked_command(&commands);
 
     c.put(x, b.y + 2, '›', p.accent, None, true);
-    let query = &app.palette.query;
+    let query = &app.search.query;
     if query.is_empty() {
         c.text(x + 2, b.y + 2, "type to filter…", p.faint, None, false);
     } else {
@@ -139,7 +139,7 @@ fn palette(c: &mut Canvas, app: &App) {
     }
     for (i, (label, command)) in commands.into_iter().enumerate() {
         let row = Rect::new(b.x + 1, b.y + 4 + i as i32, b.w - 2, 1);
-        let on = i == picked;
+        let on = Some(i) == picked;
         if on {
             c.selected(row, true);
         }
