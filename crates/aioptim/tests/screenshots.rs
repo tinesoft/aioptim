@@ -304,7 +304,7 @@ fn demo_options() {
         .press("x", "write a report", 1500)
         .press("j", "as Markdown", 1200)
         .press("esc", "not now", 900)
-        .press("`", "every screen by name", 1500)
+        .press(":", "every command, by typing", 1500)
         .press("esc", "back", 700)
         .press("A", "another accent", 1200)
         .press("t", "the light theme", 1800)
