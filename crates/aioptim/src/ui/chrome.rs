@@ -2,10 +2,8 @@
 
 use ratatui::crossterm::event::KeyCode;
 
-use aioptim_core::FixKind;
-
 use super::canvas::{clip, width, Canvas, Rect};
-use crate::app::{App, Change, Click, Modal, Toast, Tone, View};
+use crate::app::{App, Change, Click, FixAction, Modal, Toast, Tone, View};
 use crate::text::plural;
 
 const TABS: [(&str, char, View); 4] = [
@@ -67,7 +65,7 @@ fn left_hints(app: &App) -> Vec<Hint> {
     let mv: Hint = ("↑↓", "move", None);
     let view: Hint = ("1–4", "view", None);
     match app.modal {
-        Some(Modal::Palette) => {
+        Some(Modal::Commands) => {
             return vec![
                 ("type", "filter", None),
                 mv,
@@ -108,14 +106,11 @@ fn left_hints(app: &App) -> Vec<Hint> {
         None => {}
     }
     // What `a` or `u` does to the selected fix; nothing when aioptim can't write it.
-    let act: Option<Hint> = app.selected_fix().and_then(|f| {
-        Some(match f.fix.kind {
-            _ if f.is_applied() => ("u", "undo", key('u')),
-            _ if f.is_dismissed() => return None,
-            FixKind::Habit => ("a", "mark done", key('a')),
-            _ if super::can_apply(f) => ("a", "apply", key('a')),
-            _ => return None,
-        })
+    let act = app.selected_fix().and_then(FixAction::of);
+    let act: Option<Hint> = act.map(|action| match action {
+        FixAction::Apply => ("a", "apply", key('a')),
+        FixAction::MarkDone => ("a", "mark done", key('a')),
+        FixAction::Undo => ("u", "undo", key('u')),
     });
     match app.view {
         View::Splash => vec![],

@@ -31,6 +31,7 @@ use ratatui::Frame;
 use crate::report::Format;
 use crate::theme::Palette;
 use crate::ui::canvas::Rect;
+pub(crate) use changes::FixAction;
 pub use palette::Command;
 use palette::CommandSearch;
 pub(crate) use retro::Asked;
@@ -107,8 +108,8 @@ impl Sort {
 pub(crate) enum Modal {
     Help,
     Quit,
-    /// The commands; [`App::palette`] is what was typed.
-    Palette,
+    /// The commands; [`App::search`] is what was typed.
+    Commands,
     /// Asks before the price table is downloaded.
     Prices,
     /// Asks before a fix is applied or undone; [`App::change`] is what it would write.
@@ -197,7 +198,7 @@ pub struct App {
     pub(crate) harness: usize,
     pub(crate) setting: usize,
     pub(crate) modal: Option<Modal>,
-    pub(crate) palette: CommandSearch,
+    pub(crate) search: CommandSearch,
     pub(crate) toast: Option<Toast>,
     pub(crate) ticks: u64,
     pub(crate) scan: Scan,
@@ -265,7 +266,7 @@ impl App {
             harness: 0,
             setting: 0,
             modal: None,
-            palette: CommandSearch::default(),
+            search: CommandSearch::default(),
             toast: None,
             ticks: 0,
             scan: Scan::default(),
@@ -669,8 +670,8 @@ impl App {
     }
 
     fn press(&mut self, key: KeyCode) -> Control {
-        if self.modal == Some(Modal::Palette) {
-            return self.palette_key(key);
+        if self.modal == Some(Modal::Commands) {
+            return self.search_key(key);
         }
         let key = match key {
             KeyCode::Char('j') => KeyCode::Down,
@@ -703,7 +704,7 @@ impl App {
             KeyCode::Char('4') => self.go(View::Results),
             KeyCode::Char('S') => self.view = View::Sources,
             KeyCode::Char('s') => self.view = View::Settings,
-            KeyCode::Char(':' | '`') => self.open_palette(),
+            KeyCode::Char(':' | '`') => self.open_commands(),
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('q') => self.modal = Some(Modal::Quit),
             KeyCode::Char('$') => self.dollars = !self.dollars,

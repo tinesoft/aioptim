@@ -76,6 +76,10 @@ fn modals_look_like_the_design() {
     both_modes("help", &home, |t| {
         t.press("?");
     });
+    // A retro is only listed when a harness can run it.
+    home.write("bin/claude", "");
+    let bin = home.path("bin").display().to_string();
+    let home = home.var("PATH", &bin);
     both_modes("commands", &home, |t| {
         t.press(":");
     });
@@ -347,6 +351,21 @@ fn the_command_palette_lists_what_works_in_the_view() {
     t.press("esc");
     t.press("4:");
     t.expect(&["Undo the selected fix"]);
+}
+
+#[test]
+fn the_command_picked_stays_when_the_findings_load() {
+    let home = Home::re_reading().scanned();
+    let mut t = Tui::opening(&home);
+    t.press(":");
+    t.expect_not(&["Apply the selected fix", "Export a report"]);
+    for _ in 0..12 {
+        t.press("down");
+    }
+    t.settle();
+    t.expect(&["Apply the selected fix", "Export a report"]);
+    t.press("enter");
+    t.expect(&["┤ Keys ├"]);
 }
 
 #[test]

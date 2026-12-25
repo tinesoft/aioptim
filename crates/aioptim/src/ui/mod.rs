@@ -121,11 +121,6 @@ fn percent(share: f64) -> String {
     format!("{:.0}%", share * 100.0)
 }
 
-/// Whether aioptim can write this fix itself.
-fn can_apply(f: &Finding) -> bool {
-    f.is_open() && !f.fix.edits.is_empty()
-}
-
 /// A row of a diff: a line, or a piece of one that is too long.
 struct DiffRow {
     sign: char,

@@ -5,6 +5,30 @@ use aioptim_core::{AppliedFix, Error, Finding, FixKind, Preview, Result};
 
 use super::{Act, App, Change, Modal, Tone, View};
 
+/// What `a` or `u` does to a fix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FixAction {
+    Apply,
+    /// A habit has nothing to write.
+    MarkDone,
+    Undo,
+}
+
+impl FixAction {
+    /// `None` when the retro dismissed the finding, or aioptim can't write its fix.
+    pub(crate) fn of(f: &Finding) -> Option<FixAction> {
+        if f.is_applied() {
+            Some(FixAction::Undo)
+        } else if f.is_dismissed() {
+            None
+        } else if f.fix.kind == FixKind::Habit {
+            Some(FixAction::MarkDone)
+        } else {
+            (!f.fix.edits.is_empty()).then_some(FixAction::Apply)
+        }
+    }
+}
+
 impl App {
     pub(super) fn act(&mut self, act: Act) {
         self.busy = true;
@@ -17,17 +41,17 @@ impl App {
             return;
         };
         let f = Box::new(f.clone());
-        if f.is_dismissed() && !f.is_applied() {
-            self.say("dismissed by the retro · nothing to apply", Tone::Info);
-        } else if !f.is_open() {
-            self.say("already applied · u to undo", Tone::Info);
-        } else if f.fix.kind == FixKind::Habit {
-            self.act(Act::MarkDone(f, self.now()));
-        } else if f.fix.edits.is_empty() {
-            let text = "aioptim can't write this one · c copies it as a task";
-            self.say(text, Tone::Info);
-        } else {
-            self.act(Act::Preview(f));
+        match FixAction::of(&f) {
+            Some(FixAction::Apply) => self.act(Act::Preview(f)),
+            Some(FixAction::MarkDone) => self.act(Act::MarkDone(f, self.now())),
+            Some(FixAction::Undo) => self.say("already applied · u to undo", Tone::Info),
+            None if f.is_dismissed() => {
+                self.say("dismissed by the retro · nothing to apply", Tone::Info);
+            }
+            None => {
+                let text = "aioptim can't write this one · c copies it as a task";
+                self.say(text, Tone::Info);
+            }
         }
     }
 

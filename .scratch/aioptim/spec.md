@@ -10,7 +10,7 @@ AI Optimizer (`aioptim`) reads the AI coding sessions stored on a machine and sh
 - **Nothing leaves the machine unless you ask.** Two commands use the network: `aioptim prices update` downloads a price file, and `aioptim retro` runs a harness you already use. Both ask first.
 - **No file changes without a confirmed diff.** AI Optimizer never commits to Git.
 - **Secrets are redacted** before anything is shown, exported or sent to a retro.
-- **Estimates are labelled as estimates.** Where a harness records no tokens, the saving shows as “—”, never as a guess.
+- **Estimates are labelled as estimates.** Where a harness records no tokens, the saving shows as “—”, never as a guess. A finding of the retro that counted no saving shows none.
 
 The first version leaves out an MCP server and a budget check with an exit code.
 
