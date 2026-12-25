@@ -356,7 +356,7 @@ impl Tui {
             for x in 0..b.area.width {
                 let cell = &b[(x, y)];
                 // Nothing shows the text colour of a space.
-                let fg = Some(cell.fg).filter(|_| cell.symbol() != " ");
+                let fg = (cell.symbol() != " ").then_some(cell.fg);
                 let style = (fg, cell.bg, cell.modifier.contains(Modifier::BOLD));
                 let at = styles.iter().position(|s| *s == style).unwrap_or_else(|| {
                     styles.push(style);

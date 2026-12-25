@@ -657,7 +657,9 @@ fn cli_head(conn: &Connection) -> rusqlite::Result<Value> {
     let text = text.unwrap_or_default();
     let digits: Vec<u32> = text.chars().filter_map(|c| c.to_digit(16)).collect();
     let bytes: Vec<u8> = digits
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| (pair[0] * 16 + pair[1]) as u8)
         .collect();
     Ok(serde_json::from_slice(&bytes).unwrap_or_default())
