@@ -4,8 +4,8 @@ use aioptim_core::{Finding, FixKind, Verdict};
 use ratatui::crossterm::event::KeyCode;
 
 use super::canvas::{clip, width, Canvas, Rect};
-use super::{button, can_apply, category, day, diff_row, doubt, fixes, impact, paragraph, rule};
-use crate::app::{App, Click};
+use super::{button, category, day, diff_row, doubt, fixes, impact, paragraph, rule};
+use crate::app::{App, Click, FixAction};
 use crate::text::{dollars, plural, time, tokens};
 
 pub(super) fn draw(c: &mut Canvas, app: &App) {
@@ -118,6 +118,14 @@ fn estimate(c: &mut Canvas, app: &App, f: &Finding, b: Rect) {
     let (x, w, right) = (b.x + 3, b.w - 6, b.right() - 3);
     let mut y = b.y + 2;
     let saving = &f.saving;
+    if f.has_no_estimate() {
+        let why = "The retro counted no saving for this one, so there is no estimate.";
+        y = paragraph(c, (x, y, w), b.bottom() - 1, why, p.dim) + 1;
+        let cost = load(f.fix.always_loaded);
+        c.rt(right, y, &cost, p.dim, None, false);
+        c.text(x, y, "Always-loaded cost of the fix", p.dim, None, false);
+        return;
+    }
     if saving.tokens.is_none() && saving.time_share.is_none() {
         let why = "These sessions record no token counts or times, so there is no estimate. The \
                    finding is ranked by how often it happens.";
@@ -234,17 +242,16 @@ fn fix(c: &mut Canvas, f: &Finding, b: Rect) {
     }
 
     let press = |k| Click::Press(KeyCode::Char(k));
-    if f.is_applied() {
-        button(c, x, buttons, "u undo", false, press('u'));
-        return;
-    }
-    let mut x = x;
-    if fix.kind == FixKind::Habit {
-        x = button(c, x, buttons, "a mark as done", true, press('a'));
-    } else if can_apply(f) {
-        x = button(c, x, buttons, "a apply…", true, press('a'));
-    }
+    let x = match FixAction::of(f) {
+        Some(FixAction::Undo) => {
+            button(c, x, buttons, "u undo", false, press('u'));
+            return;
+        }
+        Some(FixAction::MarkDone) => button(c, x, buttons, "a mark as done", true, press('a')),
+        Some(FixAction::Apply) => button(c, x, buttons, "a apply…", true, press('a')),
+        None => x,
+    };
     let label = if by_hand { "c copy the task" } else { "c copy" };
-    x = button(c, x, buttons, label, by_hand, press('c'));
+    let x = button(c, x, buttons, label, by_hand, press('c'));
     button(c, x, buttons, "i ignore", false, press('i'));
 }

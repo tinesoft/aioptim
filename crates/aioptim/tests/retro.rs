@@ -376,6 +376,15 @@ fn the_dialog_shows_what_is_sent_and_enter_runs_it() {
     t.settle();
     t.expect(&["retro done · 1 new finding, 0 confirmed", RE_READ]);
     t.expect(&["Name the file in the first prompt", "from the retro"]);
+    // The harness records tokens and times: a dash would say that it doesn't.
+    let (_, y) = t.at("Name the file in the first prompt");
+    let screen = t.screen();
+    let row = screen.lines().nth(y.into()).unwrap();
+    assert!(!row.contains('—'), "{row}");
+    t.click("Name the file in the first prompt");
+    t.press("enter");
+    t.expect(&["counted no saving", "Always-loaded cost of the fix"]);
+    t.expect_not(&["record no token counts"]);
     assert!(home.read("args").contains("--safe-mode"));
 }
 
@@ -407,6 +416,26 @@ fn a_retro_needs_a_harness_and_a_project() {
     t.press("down");
     t.press("r");
     t.expect(&["a retro is about one project · pick one first"]);
+}
+
+#[test]
+fn the_command_palette_offers_a_retro_only_where_one_can_run() {
+    let retro = "Run an LLM retro";
+    let mut t = Tui::open(&home());
+    t.press(":");
+    t.expect_not(&[retro]);
+
+    let home = home();
+    harness(&home.path(""), "claude", "", "", 0);
+    let mut t = Tui::open(&home);
+    t.press(":");
+    t.expect(&[retro]);
+    t.press("esc");
+    t.press("left");
+    t.press("down");
+    t.press(":");
+    t.expect(&["Export a report"]);
+    t.expect_not(&[retro]);
 }
 
 #[test]

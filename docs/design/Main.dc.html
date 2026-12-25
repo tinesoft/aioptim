@@ -264,7 +264,7 @@ class Component extends DCLogic {
       this.text(RX+3,yy,ap?'✓ done':(im.l==='high'?'▲ ':im.l==='med'?'■ ':im.l==='low'?'▪ ':'· ')+im.l,ap?'good':im.c,bg,!ap&&im.l==='high');
       this.text(RX+11,yy,this.clip(f.t,c1-5-RX-11),ap?'dim':on?'selFg':'fg',bg,on);
       const ct = CAT[f.c]; let n = this.text(RX+11,yy+1,ct[0]+' '+f.rule,ct[2],bg); n += this.text(RX+11+n,yy+1,' · '+(f.target?f.kind+' in '+f.target:'a habit, no file'),'dim',bg); if(f.poss&&st.retro!=='done') this.text(RX+11+n,yy+1,' · possible','warn',bg); if(f.retro||(f.poss&&st.retro==='done')) this.text(RX+11+n,yy+1,f.retro?' · from the retro':' · confirmed by the retro','info',bg);
-      this.rt(c1,yy,String(f.n),'dim',bg); this.rt(c2,yy,s.k==null?'—':f.tok?'−'+(s.k*100).toFixed(1)+'%':'·','fg',bg); this.rt(c3,yy,f.min==null?'—':f.min?'−'+this.tm(f.min):'·','fg',bg);
+      this.rt(c1,yy,String(f.n),'dim',bg); const none = f.retro&&f.tok==null; this.rt(c2,yy,none?'':s.k==null?'—':f.tok?'−'+(s.k*100).toFixed(1)+'%':'·','fg',bg); this.rt(c3,yy,none?'':f.min==null?'—':f.min?'−'+this.tm(f.min):'·','fg',bg);
       this.reg(RX+1,yy,RW-2,2,()=> on&&st.pane==='fixes'?this.setState({view:'finding'}):this.setState({fi:i,pane:'fixes'})); });
     // preview
     const f = this.cur(), py = y+19; this.box(RX,py,RW,11,f?'Why, and the fix':'Why, and the fix'); if(!f) return; let yy = py+1; this.wrap(f.why,RW-6).forEach(l=>this.text(RX+3,yy++,l,'fg')); yy++;
@@ -283,7 +283,8 @@ class Component extends DCLogic {
     if(f.n>f.m.length) this.text(6,y+1,'and '+(f.n-f.m.length)+' more sessions','dim');
     // estimate
     this.box(3,25,LW,11,'How the saving is worked out'); y = 27; const row = (l,v,b)=>{ this.text(6,y,l,b?'fg':'dim',null,b); this.rt(3+LW-4,y,v,b?'fg':'dim',null,b); y++; };
-    if(f.tok==null){ this.wrap('This harness records no token counts or times, so there is no estimate. The finding is ranked by how often it happens.',LW-6).forEach(l=>this.text(6,y++,l,'dim')); }
+    if(f.retro&&f.tok==null){ this.wrap('The retro counted no saving for this one, so there is no estimate.',LW-6).forEach(l=>this.text(6,y++,l,'dim')); y++; row('Always-loaded cost of the fix',f.load===0?'none':(f.load>0?'+':'−')+Math.abs(f.load)+' tokens a session'); }
+    else if(f.tok==null){ this.wrap('This harness records no token counts or times, so there is no estimate. The finding is ranked by how often it happens.',LW-6).forEach(l=>this.text(6,y++,l,'dim')); }
     else { row('Tokens avoided, weighted by price',this.tk(f.tok)); row('Share of this project\'s tokens',(s.k*100).toFixed(1)+'%'); row('Active time avoided',f.min?this.tm(f.min):'none'); row('Always-loaded cost of the fix',f.load===0?'none':(f.load>0?'+':'−')+Math.abs(f.load)+' tokens a session'); y++; if(st.usd) row('At API prices','about '+this.usd(f.tok),true); else this.text(6,y,'Dollars hidden','dim'); this.text(6,y+1,'An estimate. Before/after measures the real effect.','dim'); }
     // fix
     this.box(RX,7,RW,29,f.kind==='habit'?'The fix · a habit':'The fix · '+f.target,true); y = 9; this.wrap(f.how,RW-6).forEach(l=>this.text(RX+3,y++,l,'fg')); y++;
@@ -366,7 +367,8 @@ class Component extends DCLogic {
         L.push(st.applied[f.id]?key('Undo the selected fix','u'):key(f.kind==='habit'?'Mark the selected fix as done':'Apply the selected fix','a'),key('Copy the selected fix','c'),key('Ignore the selected finding','i')); }
       if(v==='finding') L.push(key('Next finding','n'),key('Previous finding','N')); else L.push(key('Filter by the next kind','f'),key('Change the sort order','o')); }
     if(v==='proof') L.push(key('Undo the selected fix','u'));
-    L.push(key('Run an LLM retro','r'),key('Export a report','x'),{label:'Update the prices', hint:'', run:()=>this.setState({view:'settings', seti:4, modal:'prices'})},key('Show or hide dollars','$'),key('Switch theme (dark / light)','t'),key('Change the accent','A'),key('Help','?'),key('Quit','q'));
+    if(this.P().id!=='global') L.push(key('Run an LLM retro','r'));
+    L.push(key('Export a report','x'),{label:'Update the prices', hint:'', run:()=>this.setState({view:'settings', seti:4, modal:'prices'})},key('Show or hide dollars','$'),key('Switch theme (dark / light)','t'),key('Change the accent','A'),key('Help','?'),key('Quit','q'));
     PREVIEWS.forEach(([id,l])=>L.push({label:'Preview: '+l, hint:'demo', run:()=>this.jump(id)}));
     const q = (st.palQuery||'').trim().toLowerCase(); return q?L.filter(c=>c.label.toLowerCase().includes(q)):L;
   }

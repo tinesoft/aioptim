@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use aioptim_core::{HarnessId, Retro, RetroEstimate, RetroRequest};
+use aioptim_core::{HarnessId, ProjectReport, Retro, RetroEstimate, RetroRequest};
 
 use super::{App, Modal, Pane, Tone, View};
 use crate::report::{self, Contents, Format};
@@ -41,8 +41,7 @@ impl Asked {
 impl App {
     /// `r`: collects what a retro of the selected project would send, and asks.
     pub(super) fn ask_retro(&mut self) {
-        let project = self.selected_project().cloned();
-        let Some(project) = project.filter(|_| !self.is_global(self.project)) else {
+        let Some(project) = self.retro_project().cloned() else {
             return self.say("a retro is about one project · pick one first", Tone::Info);
         };
         let runners = runner::installed(&self.env);
@@ -62,6 +61,12 @@ impl App {
             running: None,
         });
         self.modal = Some(Modal::Retro);
+    }
+
+    /// The project selected, unless it is the global setup, which has no retro.
+    pub(super) fn retro_project(&self) -> Option<&ProjectReport> {
+        self.selected_project()
+            .filter(|_| !self.is_global(self.project))
     }
 
     pub(super) fn retro_ready(

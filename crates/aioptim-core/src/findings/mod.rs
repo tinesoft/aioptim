@@ -174,6 +174,12 @@ impl Finding {
         matches!(self.retro, Some(Verdict::Dismissed { .. }))
     }
 
+    /// Whether a retro found it and counted no saving. The harness may well record tokens, so a
+    /// saving that is "not recorded" would be wrong.
+    pub fn has_no_estimate(&self) -> bool {
+        matches!(self.retro, Some(Verdict::Found)) && self.saving.tokens.is_none()
+    }
+
     /// The same finding without the titles of its sessions and what it quotes from them.
     pub fn without_excerpts(mut self) -> Finding {
         let (title, why) = describe::without_quotes(self.rule, &self.title, &self.why);
