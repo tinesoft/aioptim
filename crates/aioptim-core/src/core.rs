@@ -338,6 +338,7 @@ fn problem(warning: &AdapterWarning) -> String {
             format!("{count} unreadable record{s} ({first})")
         }
         AdapterWarning::StoreUnreadable { why, .. } => format!("not readable: {why}"),
+        AdapterWarning::StoreSkipped { why } => format!("skipped: {why}"),
         AdapterWarning::UnknownFormat { what } => format!("unknown format: {what}"),
     }
 }

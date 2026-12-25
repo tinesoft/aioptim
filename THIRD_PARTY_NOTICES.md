@@ -149,6 +149,7 @@ the public domain.
 - fallible-streaming-iterator: Copyright (c) 2016 The fallible-streaming-iterator Developers
 - fastrand: by Stjepan Glavina
 - flate2: Copyright (c) 2014-2026 Alex Crichton
+- fs4: Copyright (c) 2015 The Rust Project Developers
 - getrandom: Copyright (c) 2018-2026 The rust-random Project Developers; Copyright (c) 2014 The Rust Project Developers; Copyright (c) 2018-2024 The rust-random Project Developers; Copyright (c) 2014 The Rust Project Developers
 - hashbrown: Copyright (c) 2016 Amanieu d'Antras
 - hashlink: by the hashlink authors
@@ -185,6 +186,7 @@ the public domain.
 - ratatui: Copyright (c) 2016-2022 Florian Dehau; Copyright (c) 2023-2024 The Ratatui Developers
 - rayon: Copyright (c) 2010 The Rust Project Developers
 - rayon-core: Copyright (c) 2010 The Rust Project Developers
+- reflink-copy: by Jiahao XU
 - regex: Copyright (c) 2014 The Rust Project Developers
 - regex-automata: Copyright (c) 2014 The Rust Project Developers
 - regex-syntax: Copyright (c) 2014 The Rust Project Developers

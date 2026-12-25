@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -36,7 +36,7 @@ mod vibe;
 mod zed;
 
 pub(crate) use snapshot::sweep;
-use snapshot::{sidecar, Snapshot};
+use snapshot::{sidecar, NoSnapshot, Snapshot};
 
 /// One file of a harness's store.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,7 +108,7 @@ impl StoreFile {
 /// A store file that is safe to read. A snapshot copy is deleted when it drops.
 pub(crate) struct Opened {
     file: StoreFile,
-    snapshot: Option<io::Result<Snapshot>>,
+    snapshot: Option<Result<Snapshot, NoSnapshot>>,
 }
 
 impl Opened {
@@ -117,7 +117,13 @@ impl Opened {
         let from = match &self.snapshot {
             None => &self.file.path,
             Some(Ok(copy)) => copy.db(),
-            Some(Err(e)) => {
+            Some(Err(NoSnapshot::Skipped(why))) => {
+                return ReadFile {
+                    sessions: vec![],
+                    warnings: vec![AdapterWarning::StoreSkipped { why: why.clone() }],
+                }
+            }
+            Some(Err(NoSnapshot::Failed(e))) => {
                 return ReadFile::unreadable(&self.file.path, format!("snapshot copy failed: {e}"))
             }
         };
@@ -133,9 +139,21 @@ impl Opened {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AdapterWarning {
-    ParseErrors { count: u32, first: String },
-    StoreUnreadable { path: PathBuf, why: String },
-    UnknownFormat { what: String },
+    ParseErrors {
+        count: u32,
+        first: String,
+    },
+    StoreUnreadable {
+        path: PathBuf,
+        why: String,
+    },
+    UnknownFormat {
+        what: String,
+    },
+    /// A database that would take too long or too much disk space to copy.
+    StoreSkipped {
+        why: String,
+    },
 }
 
 /// What an adapter read from one store file.

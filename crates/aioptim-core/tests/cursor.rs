@@ -378,3 +378,34 @@ fn what_cannot_be_read_is_reported() {
     );
     assert!(cur.problems[0].starts_with("1 unreadable record (b: "));
 }
+
+#[test]
+fn a_database_too_large_to_copy_is_skipped_and_keeps_its_numbers() {
+    let mut m = Machine::new();
+    // No clone reaches another disk, even where this one makes them.
+    if cfg!(target_os = "linux") {
+        m.data = tempfile::TempDir::new_in("/dev/shm").unwrap();
+    }
+    let db = database(m.home.path());
+    Composer::new("a", &m.project()).say(0, 0).save(&db, false);
+    drop(db);
+    assert_eq!(source(&m.open()).problems, [""; 0]);
+
+    // Sparse: it takes no space on the disk.
+    let path = user(m.home.path()).join("globalStorage/state.vscdb");
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_len(3 << 30).unwrap();
+    let cloned = reflink_copy::reflink(&path, m.data.path().join("clone")).is_ok();
+    let cur = source(&m.open());
+    assert_eq!(cur.sessions, 1);
+    if cloned {
+        // This disk makes a clone at once, whatever the size.
+        assert_eq!(cur.problems, [""; 0]);
+    } else {
+        assert_eq!(
+            cur.problems,
+            ["skipped: 3.0 GB is too large to copy (at most 2 GB)"]
+        );
+    }
+    assert!(!m.data.path().join("snapshots").exists());
+}

@@ -6,7 +6,7 @@ AI Optimizer (`aioptim`) reads the AI coding sessions stored on a machine and sh
 
 ## Promises
 
-- **Session stores are never written.** Databases are read from a snapshot copy, as aigrep does.
+- **Session stores are never written.** Databases are read from a snapshot copy, as aigrep does. The copy is a clone where the disk can make one. Elsewhere, a database over 2 GB, or one the disk has no room for, is skipped, and Sources says so.
 - **Nothing leaves the machine unless you ask.** Two commands use the network: `aioptim prices update` downloads a price file, and `aioptim retro` runs a harness you already use. Both ask first.
 - **No file changes without a confirmed diff.** AI Optimizer never commits to Git.
 - **Secrets are redacted** before anything is shown, exported or sent to a retro.
