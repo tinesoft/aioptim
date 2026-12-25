@@ -24,11 +24,6 @@ AI Optimizer (`aioptim`) reads those sessions and shows, for each project, what 
 and time. Every finding comes with the sessions behind it, an estimated saving and a fix, which you can
 apply, undo and check later.
 
-> [!NOTE]
-> **Only Claude Code has been checked on real sessions so far**, and a [retro](#retro) has only been
-> run with it. The other 18 harnesses are tested on made-up sessions: see
-> [Supported harnesses](#supported-harnesses).
-
 ---
 
 <div align="center">
