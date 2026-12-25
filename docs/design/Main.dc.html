@@ -23,7 +23,7 @@ a{color:#e6b552}a:hover{color:#f3cd80}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["fixes","finding","spend","sessions","proof","sources","settings","splash","apply","retro","report","help"],"default":"fixes","tsType":"string","section":"Screen"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","tsType":"string"},"accent":{"editor":"enum","options":["amber","teal","indigo"],"default":"amber","tsType":"string"},"still":{"editor":null,"default":"no"},"$preview":{"width":1280,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["fixes","finding","spend","sessions","proof","sources","settings","splash","apply","undo","retro","report","prices","help","small"],"default":"fixes","tsType":"string","section":"Screen"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","tsType":"string"},"accent":{"editor":"enum","options":["amber","teal","indigo"],"default":"amber","tsType":"string"},"still":{"editor":null,"default":"no"},"$preview":{"width":1280,"height":800}}'>
 // Screen grid (132 x 40): header 0 · summary 2-5 · content 7-35 · hints 37 · status 39 · side margins 3
 const COLS = 132, ROWS = 40, LH = 1.3;
 const THEMES = {
@@ -43,16 +43,16 @@ const H = {
   fdr:{n:'Factory Droid', t:2, s:0, d:['#93dbc0','#143a2f'], l:['#22684f','#d5efe5'], r:'tokens per session · errors'},
   cln:{n:'Cline', t:2, s:0, d:['#8fe2b4','#123a26'], l:['#1c6e45','#d3f1e1'], r:'tokens · errors'},
   cnt:{n:'Continue', t:2, s:0, d:['#d8eea8','#383f1b'], l:['#5a6a1e','#eef4d6'], r:'tokens (CLI only) · no message times'},
-  cur:{n:'Cursor', t:2, s:32, d:['#8cbcf0','#102f4f'], l:['#245f99','#d6e6f7'], r:'tokens (editor only)'},
+  cur:{n:'Cursor', t:2, s:32, d:['#8cbcf0','#102f4f'], l:['#245f99','#d6e6f7'], r:'tokens (older editors only) · errors'},
   cpv:{n:'Copilot VS Code', t:2, s:0, d:['#d9c8f7','#3a2c57'], l:['#4a2f85','#f0e8fb'], r:'tokens · timing · exit codes'},
-  cpc:{n:'Copilot CLI', t:1, s:0, d:['#c3a8f2','#2c1f47'], l:['#5b3a9e','#e8ddf7'], r:'exit codes · timing'},
-  grk:{n:'Grok Build', t:1, s:0, d:['#d9d9e2','#2f2f38'], l:['#34343c','#e4e4ea'], r:'exit codes · usage file unverified'},
-  vib:{n:'Vibe', t:1, s:0, d:['#f497a6','#47161f'], l:['#9b2c43','#f8d8de'], r:'errors · tool timing'},
-  kir:{n:'Kiro', t:1, s:0, d:['#a9b9f6','#1a2350'], l:['#34479f','#dde2f9'], r:'tool calls · usage unverified'},
-  agy:{n:'Antigravity', t:1, s:0, d:['#f6dca2','#4a3a12'], l:['#6b4c0a','#faefd5'], r:'tool calls · step status'},
-  zed:{n:'Zed', t:1, s:0, d:['#b9cae2','#25303f'], l:['#41536f','#e2e8f0'], r:'tool calls · errors'},
-  dvn:{n:'Devin', t:1, s:0, d:['#93d3f0','#0f3546'], l:['#17637f','#d2ecf6'], r:'tool calls'},
-  aid:{n:'Aider', t:1, s:14, d:['#bde38f','#2b3a12'], l:['#4a6f1a','#e5f1d3'], r:'chat text only'},
+  cpc:{n:'Copilot CLI', t:2, s:0, d:['#c3a8f2','#2c1f47'], l:['#5b3a9e','#e8ddf7'], r:'tokens · cache · errors · timing'},
+  grk:{n:'Grok Build', t:2, s:0, d:['#d9d9e2','#2f2f38'], l:['#34343c','#e4e4ea'], r:'tokens per turn · errors · timing'},
+  vib:{n:'Vibe', t:2, s:0, d:['#f497a6','#47161f'], l:['#9b2c43','#f8d8de'], r:'tokens per session · errors · tool timing'},
+  kir:{n:'Kiro', t:1, s:0, d:['#a9b9f6','#1a2350'], l:['#34479f','#dde2f9'], r:'tool calls · errors'},
+  agy:{n:'Antigravity', t:2, s:0, d:['#f6dca2','#4a3a12'], l:['#6b4c0a','#faefd5'], r:'tokens · cache · errors · timing'},
+  zed:{n:'Zed', t:2, s:0, d:['#b9cae2','#25303f'], l:['#41536f','#e2e8f0'], r:'tokens per session · errors'},
+  dvn:{n:'Devin', t:2, s:0, d:['#93d3f0','#0f3546'], l:['#17637f','#d2ecf6'], r:'tokens · cache · timing · no exit codes'},
+  aid:{n:'Aider', t:2, s:14, d:['#bde38f','#2b3a12'], l:['#4a6f1a','#e5f1d3'], r:'tokens (rounded) · edits · no message times'},
 };
 const HO = Object.keys(H);
 const TIER = {3:['●','full','good'], 2:['◐','tokens','warn'], 1:['○','behaviour','dim']};
@@ -113,18 +113,24 @@ const F = [
 ];
 const RETRO = {id:'noop', pr:'billing-api', c:'S', rule:'no-op', retro:true, t:'Cut 6 lines that change nothing', n:64, tok:480, min:0, kind:'rule', target:'CLAUDE.md', load:-96, m:['loaded','loaded','loaded','loaded','loaded'],
     why:'The retro judged that the model already does what these 6 lines ask for.', how:'Deletes them. Undo with u if behaviour changes.', d:[['-','Write clean, maintainable code.'],['-','Always think before you edit.'],['-','   (4 more lines)']]};
-// tape: one letter per slice of the session. s search, r read, e edit, x failed, t test, i idle
+// tape: one letter per slice of the session. s search, r read, e edit, x failed, t test, o other, i idle
 const SS = [
   {d:'Dec 21', h:'cla', p:'billing-api', t:'rate limit per API key', turns:184, tok:7400, w:.46, tape:'ssrrrssrrresxxxxxettrrrreexxxxttrrrrsseettiiirrrreett', f:['reread','pgdown','late']},
   {d:'Dec 19', h:'cla', p:'web-dashboard', t:'usage page filters', turns:203, tok:6900, w:.41, tape:'ssssrsssrsssrreettttteettttteeiiiirrsssreettttteetttt', f:['marathon','vitest','chart']},
   {d:'Dec 17', h:'cdx', p:'infra-terraform', t:'rotate db password', turns:96, tok:3800, w:.38, tape:'rrsxxxxxssrrxxxxserreetttiiiiirreett', f:['login','switch']},
-  {d:'Dec 16', h:'cla', p:'billing-api', t:'retry with backoff', turns:121, tok:4600, w:.35, tape:'ssrrrrsrrreettxxxxrreexxxetttrrrreett', f:['pgdown','reread','k6']},
+  {d:'Dec 16', h:'cla', p:'billing-api', t:'retry with backoff', turns:121, tok:4600, w:.35, tape:'ssrrrrsrrreettxxxxrreexxxettooorrreett', f:['pgdown','reread','k6']},
   {d:'Dec 14', h:'cur', p:'web-dashboard', t:'quota banner copy', turns:58, tok:1900, w:.34, tape:'sssssssrsssssrsssreett', f:['chart']},
   {d:'Dec 12', h:'cla', p:'mobile-app', t:'locale fallback', turns:77, tok:2700, w:.29, tape:'srrrrrrreetxxeettrrreet', f:['strings','guard']},
   {d:'Dec 10', h:'opc', p:'search-indexer', t:'bulk stream chunks', turns:88, tok:2200, w:.27, tape:'srreexeexeexeessrreettttt', f:['revert']},
   {d:'Dec 08', h:'cdx', p:'billing-api', t:'invoice rounding bug', turns:64, tok:2100, w:.24, tape:'srrrreettxxxeettrreett', f:['pgdown','late']},
+  {d:'Dec 06', h:'cla', p:'web-dashboard', t:'chart tooltips', turns:71, tok:1800, w:.22, tape:'sssssrssrooeettteett', f:['chart','vitest']},
+  {d:'Dec 04', h:'cdx', p:'infra-terraform', t:'staging VPC peering', turns:49, tok:1200, w:.19, tape:'srrxxxxrreeootteett', f:['login']},
+  {d:'Dec 03', h:'cla', p:'mobile-app', t:'offline queue', turns:58, tok:1400, w:.17, tape:'srrrrreetteeooett', f:['strings']},
+  {d:'Dec 02', h:'opc', p:'search-indexer', t:'shard sizing', turns:41, tok:900, w:.14, tape:'srreexeexeettoo', f:['revert']},
+  {d:'Nov 30', h:'cla', p:'billing-api', t:'charge idempotency', turns:52, tok:1100, w:.12, tape:'srrreexxxeettoo', f:['pgdown']},
+  {d:'Nov 27', h:'aid', p:'edge-proxy', t:'limit_req zones', turns:null, tok:null, w:null, tape:'eeoooeeoo', f:['nginx']},
 ];
-const TAPE = {s:['search','info'], r:['read','dim'], e:['edit','good'], x:['failed','bad'], t:['test','accent'], i:['idle','border']};
+const TAPE = {s:['search','info'], r:['read','dim'], e:['edit','good'], x:['failed','bad'], t:['test','accent'], o:['other','faint'], i:['idle','border']};
 // applied fixes: rate per session before / after, sessions seen since
 const PF = [
   {t:'Point to the migration folder', pr:'billing-api', rule:'long search', on:'Nov 28', b:18.4, a:5.1, u:'calls', n:31, s:[17,20,19,18,18,19,7,5,4,6,5,4]},
@@ -132,7 +138,7 @@ const PF = [
   {t:'Ask for the login check', pr:'infra-terraform', rule:'retry loop', on:'Dec 05', b:3.9, a:3.7, u:'fails', n:14, s:[4,4,3,4,4,4,4,3,4,4,4,3]},
   {t:'Point to the theme tokens', pr:'web-dashboard', rule:'re-read', on:'Dec 20', b:6.2, a:null, u:'reads', n:3, s:[6,7,6,6,6,6]},
 ];
-const SCREENS = [['fixes','1 · Fixes'],['finding','Finding and its fix'],['spend','2 · Spend'],['sessions','3 · Sessions'],['proof','4 · Before and after'],['sources','Sources and tiers'],['settings','Settings'],['splash','First scan'],['apply','Apply a fix'],['retro','LLM retro'],['report','Export a report'],['help','Help'],['light','Light theme']];
+const SCREENS = [['fixes','1 · Fixes'],['finding','Finding and its fix'],['spend','2 · Spend'],['sessions','3 · Sessions'],['proof','4 · Before and after'],['sources','Sources and tiers'],['settings','Settings'],['splash','First scan'],['apply','Apply a fix'],['undo','Undo a fix'],['retro','LLM retro'],['report','Export a report'],['prices','Update the prices'],['help','Help'],['small','Terminal too small'],['light','Light theme']];
 
 class Component extends DCLogic {
   constructor(props){
@@ -145,7 +151,7 @@ class Component extends DCLogic {
   stateFor(id){
     const b = {view:'fixes', prev:'fixes', pane:'fixes', modal:null, toast:null, exited:false, pi:0, fi:0, cat:'all', sort:'impact'};
     const o = { fixes:{}, finding:{view:'finding'}, spend:{view:'spend'}, sessions:{view:'sessions', si:0}, proof:{view:'proof', pfi:0}, sources:{view:'sources', hi:0}, settings:{view:'settings', seti:0}, splash:{view:'splash', scan:this.still?62:0},
-      apply:{view:'finding', modal:'apply'}, retro:{modal:'retro'}, report:{modal:'report'}, help:{modal:'help'}, light:{theme:'light'} }[id] || {};
+      apply:{view:'finding', modal:'apply'}, undo:{view:'proof', pfi:0, modal:'undo'}, retro:{modal:'retro'}, report:{modal:'report'}, prices:{view:'settings', seti:4, modal:'prices'}, small:{view:'small'}, help:{modal:'help'}, light:{theme:'light'} }[id] || {};
     return Object.assign(b, o);
   }
   jump(id){ this.setState(this.stateFor(id)); if(id==='splash') this.scan(); }
@@ -179,6 +185,9 @@ class Component extends DCLogic {
   bar(x,y,v,w,col,bg){ const f = Math.max(v>0?1:0,Math.min(w,Math.round(v*w))); this.text(x,y,'━'.repeat(f),col||'accent',bg,true); this.text(x+f,y,'─'.repeat(w-f),'border',bg); }
   chip(x,y,h){ const c = this.state.theme==='dark'?H[h].d:H[h].l; this.text(x,y,' '+h+' ',c[0],c[1],true); return 5; }
   reg(x,y,w,h,fn){ this.click.push({x,y,w,h,fn}); }
+  // the first row of a list that scrolls, and the 'a–b of n' on its lower border
+  top(sel,room,n){ const t = this._top = this._top||0; return this._top = Math.max(0,Math.min(sel,n-room,Math.max(t,sel+1-room))); }
+  position(x,y,w,h,top,room,n){ if(n>room) this.rt(x+w-3,y+h-1,' '+(top+1)+'–'+Math.min(top+room,n)+' of '+n+' ','dim'); }
   selRow(x,y,w,on,active){ if(!on) return; this.fill(x,y,w,1,'sel'); this.put(x,y,'▌',active===false?'faint':'accent','sel'); }
 
   // ---- data
@@ -201,6 +210,7 @@ class Component extends DCLogic {
     this.buf = Array.from({length:ROWS},()=>Array.from({length:COLS},()=>({ch:' ',fg:this.C('fg'),bg:this.C('bg'),b:false}))); this.click = [];
     const v = this.state.view;
     if(this.state.exited){ this.text(3,2,'$','accent'); this.text(5,2,'aioptim','fg'); this.text(3,3,'Click or press any key to open it again.','dim'); return; }
+    if(v==='small'){ this.text(1,1,'This terminal is too small','warn',null,true); this.text(1,2,'aioptim needs 100×30, and this one is 90×24','dim'); return; }
     if(v==='splash') this.vSplash(); else { this.header(); this['v'+v[0].toUpperCase()+v.slice(1)](); this.hints(); this.status(); }
     if(this.state.toast) this.drawToast(); if(this.state.modal) this.drawModal();
   }
@@ -214,7 +224,7 @@ class Component extends DCLogic {
   hints(){
     const v = this.state.view, m = this.state.modal, y = 37; let L;
     const f = this.cur();
-    if(m) L = {apply:[['enter','apply'],['c','copy'],['esc','cancel']], retro:[['←→','runner'],['enter','run'],['esc','cancel']], report:[['↑↓','format'],['enter','write'],['esc','cancel']], jump:[['↑↓','pick'],['enter','open'],['esc','close']]}[m]||[['esc','close']];
+    if(m) L = {apply:[['enter','apply'],['c','copy'],['esc','cancel']], undo:[['enter','undo'],['esc','cancel']], prices:[['enter','download'],['esc','cancel']], retro:[['←→','runner'],['enter','run'],['esc','cancel']], report:[['↑↓','format'],['enter','write'],['esc','cancel']], jump:[['↑↓','pick'],['enter','open'],['esc','close']]}[m]||[['esc','close']];
     else L = { fixes:[['↑↓','move'],['tab','projects'],['enter','open'],['a','apply'],['c','copy'],['f','filter'],['o','sort'],['r','retro']], finding:[['a',f&&f.kind==='habit'?'mark done':'apply'],['c','copy'],['i','ignore'],['n/N','next / previous'],['esc','back']],
       spend:[['$','dollars '+(this.state.usd?'on':'off')],['1–4','view'],['x','report']], sessions:[['↑↓','move'],['enter','open its top fix'],['1–4','view']], proof:[['↑↓','move'],['u','undo the fix'],['1–4','view']], sources:[['↑↓','move'],['esc','back']], settings:[['↑↓','move'],['←→','change'],['esc','back']] }[v]||[];
     let x = 3; const K = {'enter':'Enter','esc':'Escape','tab':'Tab','n/N':'n'};
@@ -291,8 +301,9 @@ class Component extends DCLogic {
   }
   vSessions(){
     this.strip(); const st = this.state; this.box(3,6,COLS-6,14,'Sessions with the most avoidable work',true); this.fill(4,7,COLS-8,1,'panelAlt'); [[6,'date'],[22,'project'],[40,'session']].forEach(([x,l])=>this.text(x,7,l,'dim','panelAlt')); [[84,'turns'],[96,'tokens'],[126,'avoidable']].forEach(([x,l])=>this.rt(x,7,l,'dim','panelAlt'));
-    SS.forEach((s,i)=>{ const y = 9+i, on = i===st.si, bg = on?'sel':'bg'; this.selRow(4,y,COLS-8,on); this.text(6,y,s.d,'dim',bg); this.chip(14,y,s.h); this.text(22,y,s.p,'fg',bg); this.text(40,y,s.t,on?'selFg':'fg',bg,on); this.rt(84,y,String(s.turns),'dim',bg); this.rt(96,y,this.tk(s.tok),'fg',bg); this.bar(101,y,s.w,18,'warn',bg); this.rt(126,y,Math.round(s.w*100)+'%','fg',bg); this.reg(4,y,COLS-8,1,()=>this.setState({si:i})); });
-    const s = SS[st.si]; this.box(3,21,COLS-6,15,s.t+' · '+s.p+' · '+s.d); const a = Array.from(s.tape), W = 118; this.text(6,23,'start','dim'); this.rt(125,23,s.turns+' turns','dim');
+    const room = 10, top = this.top(st.si,room,SS.length); SS.slice(top,top+room).forEach((s,j)=>{ const i = top+j, y = 9+j, on = i===st.si, bg = on?'sel':'bg'; this.selRow(4,y,COLS-8,on); this.text(6,y,s.d,'dim',bg); this.chip(14,y,s.h); this.text(22,y,s.p,'fg',bg); this.text(40,y,s.t,on?'selFg':'fg',bg,on); this.rt(84,y,s.turns==null?'—':String(s.turns),'dim',bg); this.rt(96,y,this.tk(s.tok),'fg',bg); if(s.w!=null) this.bar(101,y,s.w,18,'warn',bg); this.rt(126,y,s.w==null?'—':Math.round(s.w*100)+'%','fg',bg); this.reg(4,y,COLS-8,1,()=>this.setState({si:i})); });
+    this.position(3,6,COLS-6,14,top,room,SS.length);
+    const s = SS[st.si]; this.box(3,21,COLS-6,15,s.t+' · '+s.p+' · '+s.d); const a = Array.from(s.tape), W = 118; this.text(6,23,'start','dim'); this.rt(125,23,(s.turns==null?'—':s.turns)+' turns','dim');
     for(let i=0;i<W;i++){ const c = TAPE[a[Math.floor(i/W*a.length)]][1]; this.put(6+i,24,'█',c); this.put(6+i,25,'█',c); }
     let x = 6; Object.keys(TAPE).forEach(k=>{ const n = a.filter(c=>c===k).length; if(!n) return; this.put(x,27,'█',TAPE[k][1]); x += 2; x += this.text(x,27,TAPE[k][0]+' '+Math.round(n/a.length*100)+'%','dim')+4; });
     this.text(6,29,'What to fix','fg',null,true); s.f.forEach((id,i)=>{ const f = F.find(f=>f.id===id), ct = CAT[f.c]; this.text(6,30+i,ct[0],ct[2]); const n = this.text(8,30+i,f.t,'fg'); this.text(10+n,30+i,f.rule+(this.state.applied[id]?' · applied':''),'dim'); this.reg(6,30+i,60,1,()=>this.openF(id)); });
@@ -313,21 +324,27 @@ class Component extends DCLogic {
   }
   SET(){ return [['Look back',['win'],['30 days','7 days','90 days','everything'],'How much history the findings use.'],['Show a finding after',['min'],['1 session','2 sessions','3 sessions','5 sessions'],'One very costly session always shows.'],['How you pay',['pay'],['API prices','subscription, hide dollars'],'Set for each harness in config.toml.'],['Retro runs with',['run'],['ask each time','Claude Code','Codex CLI','opencode'],'Only used when you start a retro.'],['Prices',['prices'],['bundled · 2026-12-20','update now…'],'The only download, and only when you ask.'],['Open on',['start'],['fixes','spend','sessions'],'The first screen.']]; }
   vSettings(){ this.box(3,2,COLS-6,34,'Settings',true); this.SET().forEach(([l,[k],o,d],i)=>{ const y = 5+i*4, on = i===this.state.seti, bg = on?'sel':'bg'; if(on){ this.fill(4,y,COLS-8,2,'sel'); [0,1].forEach(j=>this.put(4,y+j,'▌','accent','sel')); } this.text(7,y,l,on?'selFg':'fg',bg,on); this.text(7,y+1,d,'dim',bg); let x = 58; o.forEach((v,j)=>{ const s = j===this.state.cfg[k]; x += this.text(x,y,' '+v+' ',s?'accent':'dim',s?'panelAlt':bg,s); this.reg(x-v.length-2,y,v.length+2,1,()=>this.setCfg(k,j,i)); x++; }); this.reg(4,y,50,2,()=>this.setState({seti:i})); }); this.text(7,31,'Saved in ~/.aioptim/config.toml','dim'); }
-  setCfg(k,j,i){ if(k==='prices'&&j===1) return this.toast('would download one price file, after asking','info'); const c = Object.assign({},this.state.cfg); c[k] = j; this.setState({cfg:c, seti:i==null?this.state.seti:i, usd:k==='pay'?j===0:this.state.usd}); }
+  setCfg(k,j,i){ if(k==='prices'&&j===1) return this.setState({modal:'prices', seti:4}); const c = Object.assign({},this.state.cfg); c[k] = j; this.setState({cfg:c, seti:i==null?this.state.seti:i, usd:k==='pay'?j===0:this.state.usd}); }
   vSplash(){ const p = this.state.scan, x = 34; [['     ▂▂','border'],['  ▂▂ ██','border'],['  ██ ██ ▂▂','accent'],['  ██ ██ ██','accent']].forEach(([l],i)=>this.text(x+24,8+i,l,'accent')); this.text(x+22,13,'AI Optimizer','fg',null,true); this.text(x+9,15,'Reading your sessions. Nothing leaves this machine.','dim'); this.bar(x,18,p/100,56,'accent'); this.rt(x+61,18,p+'%','fg');
     [['Find sessions','5 harnesses, 209 sessions',5],['Read tokens, tool calls and errors',Math.round(Math.min(1,p/70)*209)+' of 209',70],['Read AGENTS.md, CLAUDE.md and settings','14 files',85],['Compare sessions and rank fixes','',100]].forEach(([l,d,at],i)=>{ const done = p>=at, on = !done&&(i===0||p>=[0,5,70,85][i]); this.text(x,21+i*2,done?'✓':on?'▸':'·',done?'good':on?'accent':'faint'); this.text(x+2,21+i*2,l,done||on?'fg':'dim'); if(done||on) this.rt(x+61,21+i*2,d,'dim'); }); this.text(x+14,32,'esc','accent',null,true); this.text(x+18,32,'skip, and keep reading in the back','dim'); this.reg(x+14,32,40,1,()=>this.press('Escape')); }
   drawToast(){ const t = this.state.toast, w = Array.from(t.s).length+6, x = COLS-3-w; this.fill(x,33,w,3,'panelAlt'); this.box(x,33,w,3,null,true); this.text(x+3,34,t.s,t.c,'panelAlt'); }
 
   // ---- modals
   drawModal(){
-    const m = this.state.modal, W = {apply:92, retro:84, report:76, help:92, quit:44, jump:48}[m], Ht = {apply:24, retro:25, report:20, help:26, quit:8, jump:19}[m], x = Math.floor((COLS-W)/2), y = Math.floor((ROWS-Ht)/2)-1;
+    const st0 = this.state, m = st0.modal, W = {apply:92, retro:84, report:76, help:92, quit:44, jump:48, undo:92, prices:76}[m], Ht = {apply:24, retro:26, report:20, help:26, quit:8, jump:22, undo:24, prices:12}[m], x = Math.floor((COLS-W)/2), y = Math.floor((ROWS-Ht)/2)-1;
     const mix = hex=>{ const b = this.state.theme==='dark'?8:236; return '#'+[1,3,5].map(i=>Math.round(parseInt(hex.slice(i,i+2),16)*.45+b*.55).toString(16).padStart(2,'0')).join(''); };
     for(let j=0;j<ROWS;j++) if(j!==37) for(let i=0;i<COLS;i++){ const c = this.buf[j][i]; c.fg = mix(c.fg); c.bg = mix(c.bg); } this.click = this.click.filter(r=>r.y===37);
-    this.reg(0,0,COLS,37,()=>this.setState({modal:null})); this.fill(x,y,W,Ht,'panel'); this.reg(x,y,W,Ht,()=>{}); this.box(x,y,W,Ht,{apply:'Apply this fix?',retro:'Run an LLM retro?',report:'Export a report',help:'Keys',quit:'Quit?',jump:'Screens'}[m],true);
+    this.reg(0,0,COLS,37,()=>this.setState({modal:null})); this.fill(x,y,W,Ht,'panel'); this.reg(x,y,W,Ht,()=>{}); this.box(x,y,W,Ht,{apply:'Apply this fix?',retro:'Run an LLM retro?',report:'Export a report',help:'Keys',quit:'Quit?',jump:'Screens',undo:'Undo this fix?',prices:'Update the prices?'}[m],true);
     for(let j=y;j<y+Ht;j++) for(let i=x;i<x+W;i++) this.buf[j][i].bg = this.C('panel');
     const T = (yy,s,c,b)=>this.text(x+4,y+yy,s,c||'fg','panel',b); const btn = (bx,yy,l,p,k)=>{ const n = this.text(bx,y+yy,' '+l+' ',p?'bg':'fg',p?'accent':'panelAlt',p); this.reg(bx,y+yy,n,1,()=>this.press(k)); return bx+n+2; };
     if(m==='apply'){ const f = this.cur(); T(2,f.t,'fg',true); T(3,this.P().id==='global'?f.target:this.P().p+'/'+f.target,'dim'); f.d.forEach((l,i)=>this.dline(x+4,y+5+i,W-8,l)); let yy = 13; [['Writes',f.id==='skills'?'11 files':f.id==='sprawl'?'2 files (docs/release.md is new)':'1 file'],['Always-loaded cost',f.load===0?'none':(f.load>0?'+':'−')+Math.abs(f.load)+' tokens a session'],['Backup','kept in the aioptim data folder, u to undo'],['Git','nothing is committed']].forEach(([a,b])=>{ T(yy,a,'dim'); this.text(x+26,y+yy,b,'fg','panel'); yy++; }); T(18,'If the file changes before you confirm, this stops and shows a new diff.','dim'); const bx = btn(x+4,21,'enter apply',true,'Enter'); btn(btn(bx,21,'c copy',false,'c'),21,'esc cancel',false,'Escape'); }
-    if(m==='retro'){ const run = this.state.run, R = ['Claude Code','Codex CLI','opencode'], busy = this.state.retro==='busy'; T(2,'Project','dim'); this.text(x+22,y+2,this.P().id==='global'?'global setup':this.P().id,'fg','panel',true); T(4,'Run with','dim'); let bx = x+22; R.forEach((r,i)=>{ const n = this.text(bx,y+4,' '+r+' ',i===run?'accent':'dim',i===run?'sel':'panel',i===run); this.reg(bx,y+4,n,1,()=>this.setState({run:i})); bx += n+1; }); T(6,'What is sent','dim'); ['6 findings and short excerpts from 11 sessions','CLAUDE.md and AGENTS.md','secrets already replaced'].forEach((l,i)=>this.text(x+22,y+6+i,l,'fg','panel')); T(10,'Estimated cost','dim'); this.text(x+22,y+10,'about 38k tokens in, 4k out','fg','panel',true); if(this.state.usd) this.text(x+22,y+11,'about $0.17 at API prices','dim','panel'); T(13,'What it adds','dim'); ['Lines that change nothing, and clearer rewrites','A check of the findings marked possible','Information the agent was missing'].forEach((l,i)=>this.text(x+22,y+13+i,l,'fg','panel')); this.wrap('The excerpts go to that tool\'s provider. It gets no tools and cannot change your files. Rewrites come back as diffs for you to confirm.',W-8).forEach((l,i)=>T(17+i,l,'dim')); if(busy) T(22,'▸ running in '+R[run]+'…','accent',true); else btn(btn(x+4,22,'enter run',true,'Enter'),22,'esc cancel',false,'Escape'); }
+    if(m==='undo'){ const p = PF[st0.pfi], f = st0.view==='proof'?null:this.cur(), ti = f?f.t:p.t, pr = f?this.P():PR.find(q=>q.id===p.pr), target = f&&f.target||'AGENTS.md', glob = pr.id==='global';
+      const d = f?f.d:[[' ','## Where things are'],['+','Migrations: `db/migrate/`, one file per change.'],['+','Read the newest one before you add another.']];
+      T(2,ti,'fg',true); T(3,glob?target:pr.p+'/'+target,'dim'); d.forEach((l,i)=>this.dline(x+4,y+5+i,W-8,[l[0]==='+'?'-':l[0]==='-'?'+':' ',l[1]]));
+      const facts = [['Writes','1 file','fg'],['Your own edits','your edits since the fix are kept','fg'],['Git','nothing is committed','fg']]; if(glob) facts.push(['Global','this is your global setup: it affects every project','warn']);
+      facts.forEach(([a,b,c],i)=>{ const yy = 19-facts.length+i; T(yy,a,'dim'); this.text(x+26,y+yy,b,c,'panel'); }); T(20,'If the file changes before you confirm, this stops and writes nothing.','dim'); btn(btn(x+4,22,'enter undo',true,'Enter'),22,'esc cancel',false,'Escape'); }
+    if(m==='prices'){ T(2,'Your prices are dated 2026-12-20.'); this.wrap('This downloads one price file from https://models.dev/api.json. Nothing about you or your sessions is sent.',W-8).forEach((l,i)=>T(4+i,l,'dim')); btn(btn(x+4,9,'enter download',true,'Enter'),9,'esc cancel',false,'Escape'); }
+    if(m==='retro'){ const run = this.state.run, R = ['Claude Code','Codex CLI','opencode'], busy = this.state.retro==='busy'; T(2,'Project','dim'); this.text(x+22,y+2,this.P().id==='global'?'global setup':this.P().id,'fg','panel',true); T(4,'Run with','dim'); let bx = x+22; R.forEach((r,i)=>{ const n = this.text(bx,y+4,' '+r+' ',i===run?'accent':'dim',i===run?'sel':'panel',i===run); this.reg(bx,y+4,n,1,()=>this.setState({run:i})); bx += n+1; }); T(6,'What is sent','dim'); ['6 findings and short excerpts from 11 sessions','CLAUDE.md and AGENTS.md','secrets already replaced'].forEach((l,i)=>this.text(x+22,y+6+i,l,'fg','panel')); T(10,'Estimated cost','dim'); this.text(x+22,y+10,'about 38k tokens in, 4k out','fg','panel',true); if(this.state.usd) this.text(x+22,y+11,'about $0.17 at API prices','dim','panel'); T(13,'What it adds','dim'); ['Lines that change nothing, and clearer rewrites','A check of the findings marked possible','Information the agent was missing'].forEach((l,i)=>this.text(x+22,y+13+i,l,'fg','panel')); let ry = 17; this.wrap('The excerpts go to '+R[run]+'\'s provider. It cannot change your files. Rewrites come back as diffs for you to confirm.',W-8).forEach(l=>T(ry++,l,'dim')); const limits = [null,'Codex can\'t turn off every tool. It runs in its read-only sandbox, without commands, MCP servers or web search, and an answer that used a tool is thrown away.','opencode may still start the plugins and MCP servers you configured, but the model can\'t use them. An answer that used a tool is thrown away.'][run]; if(limits) this.wrap(limits,W-8).forEach(l=>T(ry++,l,'warn')); if(busy) T(24,'▸ running in '+R[run]+'…','accent',true); else btn(btn(x+4,24,'enter run',true,'Enter'),24,'esc cancel',false,'Escape'); }
     if(m==='report'){ T(2,'For '+(this.P().id==='global'?'your global setup':this.P().id),'dim'); [['HTML','one file, opens in any browser'],['Markdown','for a pull request or a wiki'],['JSON','every finding, for scripts']].forEach(([a,b],i)=>{ const on = i===this.state.exp; if(on) this.fill(x+2,y+4+i*2,W-4,1,'sel'); const bg = on?'sel':'panel'; this.text(x+4,y+4+i*2,on?'●':'○',on?'accent':'dim',bg); this.text(x+7,y+4+i*2,a,'fg',bg,on); this.text(x+20,y+4+i*2,b,'dim',bg); this.reg(x+2,y+4+i*2,W-4,1,()=>this.setState({exp:i})); }); T(11,'Session titles and excerpts are left out unless you add --evidence.','dim'); T(13,'Same thing, headless','dim'); T(14,'aioptim report '+(this.P().id==='global'?'--global':this.P().p)+' --format '+['html','md','json'][this.state.exp],'accent'); btn(btn(x+4,17,'enter write',true,'Enter'),17,'esc cancel',false,'Escape'); }
     if(m==='help'){ const c = [[['Move',''],['↑↓ j k','move'],['tab','projects or fixes'],['enter','open'],['esc','back'],['1–4','change view'],['n N','next, previous finding']],[['Act',''],['a','apply a fix, after its diff'],['c','copy a fix'],['i','ignore a finding'],['u','undo an applied fix'],['r','LLM retro for this project'],['x','export a report']],[['Look',''],['f','filter by kind'],['o','sort'],['$','show or hide dollars'],['t A','theme, accent'],['S s','sources, settings'],['` q','all screens, quit']]]; c.slice(0,2).forEach((g,k)=>g.forEach(([a,b],i)=>{ const xx = x+4+k*43; this.text(xx,y+2+i+(i?1:0),a,i?'accent':'fg','panel',true); this.text(xx+9,y+2+i+(i?1:0),b,'dim','panel'); })); c[2].forEach(([a,b],i)=>{ this.text(x+4,y+12+i+(i?1:0),a,i?'accent':'fg','panel',true); this.text(x+13,y+12+i+(i?1:0),b,'dim','panel'); }); this.text(x+47,y+12,'Same thing, headless','fg','panel',true); ['aioptim findings --project .','aioptim findings --json --since 90d','aioptim fix <finding>','aioptim retro . --with codex','aioptim prices update'].forEach((l,i)=>this.text(x+47,y+14+i,l,'accent','panel')); T(22,'Every row, tab and button can be clicked too.','dim'); }
     if(m==='quit'){ T(2,'Leave AI Optimizer?'); btn(btn(x+4,5,'q quit',true,'q'),5,'esc stay',false,'Escape'); }
@@ -345,24 +362,27 @@ class Component extends DCLogic {
     if(st.exited){ ok(); return this.jump('fixes'); }
     if(m){ if(k==='Tab') return; ok(); if(k==='Escape') return this.setState({modal:null});
       if(m==='apply'){ if(k==='Enter') return this.apply(); if(k==='c') return this.toast('diff copied'); }
+      if(m==='prices'&&k==='Enter'){ this.setState({modal:null}); return this.toast('prices updated'); }
+      if(m==='undo'&&k==='Enter'){ const f = v==='proof'?null:this.cur(), a = Object.assign({},st.applied); if(f) delete a[f.id]; this.setState({applied:a, modal:null}); return this.toast('undone'); }
       if(m==='retro'&&st.retro!=='busy'){ if(lf||rg) return this.setState({run:(st.run+(rg?1:2))%3}); if(k==='Enter'){ this.setState({retro:'busy'}); clearTimeout(this._run); this._run = setTimeout(()=>{ this.setState({retro:'done', modal:null, pi:0, view:'fixes', pane:'fixes', cat:'all'}); this.toast('retro done · 1 new finding, 1 confirmed','info'); },1600); return; } }
       if(m==='report'){ if(dn||up) return this.setState({exp:mv(st.exp,3)}); if(k==='Enter'){ this.setState({modal:null}); return this.toast('wrote aioptim-'+this.P().id+'.'+['html','md','json'][st.exp]); } }
       if(m==='jump'){ if(dn||up) return this.setState({ji:mv(st.ji||0,SCREENS.length)}); if(k==='Enter') return this.jump(SCREENS[st.ji||0][0]); }
       if(m==='quit'&&k==='q') return this.setState({exited:true, modal:null}); if(m==='help'&&k==='?') return this.setState({modal:null}); return; }
     if(k==='`'){ ok(); return this.setState({modal:'jump'}); }
+    if(v==='small'){ if(k==='Escape'){ ok(); this.setState({view:'fixes'}); } return; }
     if(v==='splash'){ if(k==='Escape'){ ok(); this.setState({view:'fixes'}); } return; }
     const views = {1:'fixes',2:'spend',3:'sessions',4:'proof'}; if(views[k]){ ok(); return this.go(views[k]); }
     const g = {t:()=>this.setState({theme:st.theme==='dark'?'light':'dark'}), A:()=>this.setState({accent:ACC_ORDER[(ACC_ORDER.indexOf(st.accent)+1)%3]}), '?':()=>this.setState({modal:'help'}), q:()=>this.setState({modal:'quit'}), S:()=>this.setState({view:'sources'}), s:()=>this.setState({view:'settings'}), $:()=>this.setState({usd:!st.usd}), x:()=>this.setState({modal:'report'}), r:()=>st.retro==='done'?this.toast('this retro is up to date','info'):this.setState({modal:'retro'})}[k]; if(g){ ok(); return g(); }
     if(k==='Escape'){ ok(); if(v==='fixes') return; return this.setState({view:v==='finding'?'fixes':st.prev}); }
     if(v==='fixes'||v==='finding'){ const L = this.list(), f = this.cur(), i = Math.min(st.fi,L.length-1);
-      if(f){ if(k==='a'){ ok(); if(st.applied[f.id]) return this.toast('already applied · u to undo','info'); return f.kind==='habit'?this.apply():this.setState({modal:'apply'}); } if(k==='c'){ ok(); return this.toast('fix copied'); } if(k==='i'){ ok(); const o = Object.assign({},st.ignored); o[f.id] = 1; this.setState({ignored:o, view:'fixes'}); return this.toast('ignored · listed in config.toml','info'); } if(k==='u'){ ok(); if(!st.applied[f.id]) return this.toast('not applied yet','info'); const a = Object.assign({},st.applied); delete a[f.id]; this.setState({applied:a}); return this.toast('undone · file restored'); } }
+      if(f){ if(k==='a'){ ok(); if(st.applied[f.id]) return this.toast('already applied · u to undo','info'); return f.kind==='habit'?this.apply():this.setState({modal:'apply'}); } if(k==='c'){ ok(); return this.toast('fix copied'); } if(k==='i'){ ok(); const o = Object.assign({},st.ignored); o[f.id] = 1; this.setState({ignored:o, view:'fixes'}); return this.toast('ignored · listed in config.toml','info'); } if(k==='u'){ ok(); if(!st.applied[f.id]) return this.toast('not applied yet','info'); return this.setState({modal:'undo'}); } }
       if(v==='finding'){ if(k==='n'||rg||dn){ ok(); return this.setState({fi:(i+1)%L.length}); } if(k==='N'||lf||up){ ok(); return this.setState({fi:(i-1+L.length)%L.length}); } return; }
       if(k==='Tab'||lf||rg){ ok(); return this.setState({pane:lf?'projects':rg?'fixes':st.pane==='fixes'?'projects':'fixes'}); }
       if(k==='f'){ ok(); return this.setState({cat:CATS[(CATS.indexOf(st.cat)+1)%5], fi:0}); } if(k==='o'){ ok(); const o = ['impact','tokens','time','sessions']; return this.setState({sort:o[(o.indexOf(st.sort)+1)%4], fi:0}); }
       if(dn||up){ ok(); return st.pane==='projects'?this.setState({pi:mv(st.pi,PR.length), fi:0}):this.setState({fi:mv(i,L.length)}); }
       if(k==='Enter'){ ok(); return st.pane==='projects'?this.setState({pane:'fixes'}):f&&this.setState({view:'finding'}); } return; }
     if(v==='sessions'){ if(dn||up){ ok(); return this.setState({si:mv(st.si,SS.length)}); } if(k==='Enter'){ ok(); return this.openF(SS[st.si].f[0]); } }
-    if(v==='proof'){ if(dn||up){ ok(); return this.setState({pfi:mv(st.pfi,PF.length)}); } if(k==='u'){ ok(); return this.toast('restores the backup, after asking','info'); } if(k==='Enter'&&st.pfi===2){ ok(); return this.openF('login'); } }
+    if(v==='proof'){ if(dn||up){ ok(); return this.setState({pfi:mv(st.pfi,PF.length)}); } if(k==='u'){ ok(); return this.setState({modal:'undo'}); } if(k==='Enter'&&st.pfi===2){ ok(); return this.openF('login'); } }
     if(v==='sources'&&(dn||up)){ ok(); return this.setState({hi:mv(st.hi,HO.length)}); }
     if(v==='settings'){ if(dn||up){ ok(); return this.setState({seti:mv(st.seti,6)}); } if(lf||rg||k==='Enter'){ ok(); const s = this.SET()[st.seti], n = s[2].length; return this.setCfg(s[1][0],(st.cfg[s[1][0]]+(lf?n-1:1))%n); } }
   }
