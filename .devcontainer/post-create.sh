@@ -60,6 +60,10 @@ run_command "sudo chown -R node:node node_modules"
 echo -e "\n⚙️ Fixing permissions on AI agents' config folders..."
 run_command "sudo chown -R node:node ~/.cache"
 run_command "sudo chown -R node:node ~/.claude"
+run_command "sudo chown -R node:node ~/.codex"
+# Docker also creates the parents of a mounted folder as root: Claude and opencode write there too
+run_command "sudo chown node:node ~/.local ~/.local/share"
+run_command "sudo chown -R node:node ~/.local/share/opencode"
 echo "✅ Done"
 
 # Installing project's dependencies
@@ -78,6 +82,16 @@ echo "✅ Done"
 
 echo -e "\n🤖 Installing Claude CLI..."
 run_command "curl -fsSL https://claude.ai/install.sh | bash"
+echo "✅ Done"
+
+echo -e "\n🤖 Installing Codex CLI..."
+run_command "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+run_command "PATH=\"$HOME/.local/bin:$PATH\" codex --version"
+echo "✅ Done"
+
+echo -e "\n🤖 Installing opencode CLI..."
+run_command "curl -fsSL https://opencode.ai/v2/install | bash"
+run_command "PATH=\"$HOME/.opencode/bin:$PATH\" opencode --version"
 echo "✅ Done"
 
 echo -e "\n🧩 Installing Claude Code plugins enabled in .claude/settings.json..."

@@ -29,7 +29,10 @@
   },
   "mounts": [
     "source=${localWorkspaceFolderBasename}-node_modules,target=${containerWorkspaceFolder}/node_modules,type=volume",
-    "source=claude-tko-config,target=/home/node/.claude,type=volume"
+    "source=claude-tko-config,target=/home/node/.claude,type=volume",
+    // Sign-ins and sessions of Codex and opencode, kept across rebuilds
+    "source=codex-tko-config,target=/home/node/.codex,type=volume",
+    "source=opencode-tko-data,target=/home/node/.local/share/opencode,type=volume"
   ],
   // Use 'forwardPorts' to make a list of ports inside the container available locally.
   // "forwardPorts": [],
