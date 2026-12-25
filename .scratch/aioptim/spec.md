@@ -1,6 +1,6 @@
 # AI Optimizer spec
 
-Status: approved on 2026-12-24, from https://claude.ai/artifact/Cv6TvSKop1N1eZoPSCriCM. It has changed since, during the build, so it is no longer a copy of that artifact. Those changes are in the Git history of this file, and nobody has approved them yet.
+Status: approved on 2026-12-24, from https://claude.ai/artifact/Cv6TvSKop1N1eZoPSCriCM. It changed during the build, so it is no longer a copy of that artifact. The maintainer approved those changes on 2026-12-25.
 
 AI Optimizer (`aioptim`) reads the AI coding sessions stored on a machine and shows, per project, what to change to use fewer tokens, spend less and wander less. Every finding carries the sessions that prove it and a fix that can be copied or applied.
 
