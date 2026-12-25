@@ -166,6 +166,8 @@ impl Report {
             plural(f.sessions, "session"),
         ];
         match f.saving.tokens {
+            // A retro estimates nothing, whatever the harness records.
+            None if matches!(f.retro, Some(Verdict::Found)) => {}
             None => facts.push("saves — tokens".to_owned()),
             Some(0) => {}
             Some(t) => facts.push(format!("saves up to {} tokens", tokens(t))),

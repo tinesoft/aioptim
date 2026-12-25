@@ -178,8 +178,14 @@ fn claude_code_runs_without_tools_in_an_empty_folder() {
     let out = f.findings();
     assert!(out.contains("Name the file in the first prompt"), "{out}");
     assert!(
-        out.contains("vague-start · 1 session · saves — tokens · from the retro"),
+        out.contains("vague-start · 1 session · from the retro"),
         "{out}"
+    );
+    f.m.ok(&["report", ".", "--format", "md"]);
+    let report = fs::read_to_string(f.m.project().join("aioptim-shop.md")).unwrap();
+    assert!(
+        report.contains("vague-start · 1 session · from the retro"),
+        "{report}"
     );
 }
 
