@@ -77,7 +77,7 @@ pub struct Conversation {
 impl Conversation {
     /// A conversation a day ago in `folder`, opened by a prompt.
     pub fn new(id: &str, folder: &Path) -> Self {
-        let uri = format!("file://{}", folder.display());
+        let uri = super::uri(folder);
         let mut c = Conversation {
             id: id.to_owned(),
             steps: vec![],

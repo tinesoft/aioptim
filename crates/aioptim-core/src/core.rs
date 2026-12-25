@@ -349,7 +349,18 @@ fn project_name(session: &Session) -> String {
     let Some(project) = session.project.as_deref() else {
         return String::new();
     };
-    repo_of_worktree(project).display().to_string()
+    one_spelling(&repo_of_worktree(project).display().to_string())
+}
+
+/// A Windows path the way Windows shows it, `C:\code\shop`: an editor writes `c:/code/shop`, and
+/// it is the same project.
+fn one_spelling(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let drive = bytes.first().is_some_and(u8::is_ascii_alphabetic) && bytes.get(1) == Some(&b':');
+    if !(drive && matches!(bytes.get(2), Some(b'/' | b'\\'))) {
+        return path.to_owned();
+    }
+    path[..1].to_ascii_uppercase() + &path[1..].replace('/', "\\")
 }
 
 fn repo_of_worktree(path: &Path) -> &Path {

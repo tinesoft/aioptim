@@ -30,6 +30,17 @@ use chrono::Duration;
 use tempfile::TempDir;
 pub use transcript::{now, output, write, Transcript};
 
+/// A folder as VS Code writes it: `file:///code/shop`, or `file:///c%3A/code/shop` on Windows.
+pub fn uri(folder: &Path) -> String {
+    let path = folder.display().to_string().replace('\\', "/");
+    match path.split_once(':') {
+        Some((drive, rest)) if drive.len() == 1 => {
+            format!("file:///{}%3A{rest}", drive.to_lowercase())
+        }
+        _ => format!("file://{path}"),
+    }
+}
+
 /// An empty machine: a home with one project folder, and an empty `AIOPTIM_HOME`.
 pub struct Machine {
     pub home: TempDir,

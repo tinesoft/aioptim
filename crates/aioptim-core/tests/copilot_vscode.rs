@@ -4,7 +4,7 @@ mod common;
 
 use aioptim_core::{Aioptim, HarnessId, RuleId, SourceReport};
 use common::copilot_vscode::{user, Chat, MODEL};
-use common::{output, write, Machine};
+use common::{output, write, Machine, Transcript};
 use serde_json::{json, Value};
 
 fn source(core: &Aioptim) -> SourceReport {
@@ -277,4 +277,18 @@ fn what_cannot_be_read_is_reported() {
         &format!("{}\n", json!({"kind": 0, "v": Value::Null})),
     );
     assert_eq!(source(&m.open()).problems.len(), 1);
+}
+
+#[test]
+fn a_windows_project_is_one_however_a_harness_writes_it() {
+    let m = Machine::new();
+    let folder = std::path::Path::new(r"C:\code\shop");
+    for (id, folder) in [("a", r"C:\code\shop"), ("b", "c:/code/shop")] {
+        let mut t = Transcript::new(id, folder.as_ref(), 1);
+        t.calls(1);
+        t.save(m.home.path());
+    }
+    Chat::new("c", folder).say().save(m.home.path(), true);
+    let p = m.only();
+    assert_eq!((p.path.as_str(), p.sessions), (r"C:\code\shop", 3));
 }

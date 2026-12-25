@@ -121,7 +121,7 @@ impl Chat {
     /// others after one that is replaced.
     pub fn save(&self, home: &Path, log: bool) -> PathBuf {
         let window = user(home).join("workspaceStorage/w1");
-        let folder = json!({"folder": format!("file://{}", self.folder.display())});
+        let folder = json!({"folder": super::uri(&self.folder)});
         write(&window.join("workspace.json"), &folder.to_string());
         self.save_in(&window.join("chatSessions"), log)
     }
