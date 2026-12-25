@@ -14,7 +14,7 @@
 
 Find what to change in your projects to spend fewer tokens and less time on AI coding, from the
 sessions already on your machine (Claude Code, Codex CLI, Cursor, Copilot, opencode, Aider, Kiro, Zed
-and 11 more).
+and 10 more).
 
 ```sh
 npx @aioptim/cli
@@ -409,8 +409,9 @@ moves it, and the settings, elsewhere.
   session text, command or prompt.
 - **Secrets are redacted** in everything it shows, when they look like one. Read a report made with
   `--evidence` before you share it.
-- **Databases are read from a copy**, so reading one needs as much free disk as its size. Cursor's can
-  be tens of GB.
+- **Databases are read from a copy**, which takes almost no space where the disk can clone files. Elsewhere,
+  and always on Windows, a database over 2 GB, or one the disk has no room for, is skipped, and Sources
+  says so. Cursor's can be tens of GB.
 
 ---
 
