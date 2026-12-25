@@ -1,4 +1,4 @@
-//! The README's screenshots: the real terminal UI on a made-up home. Run by
+//! The README's screenshots and demos: the real terminal UI on a made-up home. Run by
 //! `tools/scripts/screenshots.mjs`, which names the folder and turns the cells into images.
 
 mod common;
@@ -188,5 +188,127 @@ fn screenshots() {
         t.press("4");
         t.expect(&[CHECKOUT]);
         shoot("before-after", &t);
+        t.press("2");
+        t.settle();
+        shoot("spend", &t);
     }
+}
+
+/// The frames of one GIF, each with the key that led to it.
+struct Demo<'a> {
+    name: &'a str,
+    tui: Tui,
+    frames: Vec<Value>,
+}
+
+impl<'a> Demo<'a> {
+    fn new(name: &'a str, home: &Home, about: &str) -> Self {
+        let tui = Tui::open(home);
+        let frames = vec![];
+        let mut demo = Demo { name, tui, frames };
+        demo.frame("", about, 2200);
+        demo
+    }
+
+    fn frame(&mut self, key: &str, about: &str, ms: u32) {
+        let rows = cells(&self.tui);
+        let frame = json!({"rows": rows, "key": key, "about": about, "ms": ms});
+        self.frames.push(frame);
+    }
+
+    /// Presses a key, waits for what it does, and shows that for `ms`.
+    fn press(&mut self, key: &str, about: &str, ms: u32) -> &mut Self {
+        self.tui.press(key);
+        self.tui.settle();
+        self.frame(key, about, ms);
+        self
+    }
+
+    /// Fails when the demo is no longer where its captions say.
+    #[track_caller]
+    fn expect(&mut self, texts: &[&str]) -> &mut Self {
+        self.tui.expect(texts);
+        self
+    }
+
+    fn save(&self) {
+        let dir = std::env::var("AIOPTIM_SCREENSHOTS").expect("the folder to write to");
+        let file = Path::new(&dir).join(format!("{}.demo.json", self.name));
+        write(&file, &json!(self.frames).to_string());
+    }
+}
+
+#[test]
+#[ignore = "writes files: run tools/scripts/screenshots.mjs"]
+fn demo_tour() {
+    let home = developer();
+    let mut d = Demo::new("tour", &home, "What to change, most valuable first");
+    d.press("j", "the next finding", 900)
+        .press("j", "and the next", 900)
+        .press("tab", "to the projects", 900)
+        .press("j", "another project", 1500)
+        .press("k", "back to the first", 900)
+        .press("tab", "to its findings", 900)
+        .press("enter", "the sessions behind a finding", 2600)
+        .press("n", "the next finding", 1800)
+        .press("2", "where the tokens went", 2400)
+        .press("3", "every session, and what it wasted", 1800)
+        .press("j", "the next session", 900)
+        .press("j", "and the next", 1200)
+        .press("4", "did a fix work? before and after", 2800)
+        .expect(&[CHECKOUT])
+        .press("S", "the 19 harnesses, and what was found", 2200)
+        .press("1", "back to the fixes", 1500);
+    d.save();
+}
+
+#[test]
+#[ignore = "writes files: run tools/scripts/screenshots.mjs"]
+fn demo_fix() {
+    let home = developer();
+    let mut d = Demo::new("fix", &home, "Pick a finding");
+    d.expect(&[SCHEMA])
+        .press("enter", "the sessions behind it, and its saving", 3000)
+        .press("a", "the whole change, before it is written", 3000)
+        .press("enter", "written, with a backup", 2400)
+        .press("4", "measured from now on", 2400)
+        .expect(&[SCHEMA])
+        .press("u", "changed your mind?", 2600)
+        .press("enter", "taken back", 2400);
+    d.save();
+}
+
+#[test]
+#[ignore = "writes files: run tools/scripts/screenshots.mjs"]
+fn demo_options() {
+    let home = developer();
+    // Only looked for, never run.
+    for name in ["claude", "codex", "opencode"] {
+        home.write(&format!("bin/{name}"), "");
+    }
+    let bin = home.path("bin").display().to_string();
+    let home = home.var("PATH", &bin);
+    let mut d = Demo::new("options", &home, "The findings of a project");
+    d.press("f", "only what wastes tokens", 1500)
+        .press("f", "only wandering and slow work", 1500)
+        .press("f", "only agent files", 1500)
+        .press("f", "only repeated corrections", 1000)
+        .press("f", "every kind again", 1000)
+        .expect(&[SCHEMA])
+        .press("o", "sorted by tokens saved", 1500)
+        .expect(&["sorted by tokens"])
+        .press("r", "a retro says what it sends, and asks", 2800)
+        .expect(&["Run an LLM retro?"])
+        .press("right", "with another harness", 2200)
+        .press("esc", "nothing sent", 900)
+        .press("x", "write a report", 1500)
+        .press("j", "as Markdown", 1200)
+        .press("esc", "not now", 900)
+        .press("`", "every screen by name", 1500)
+        .press("esc", "back", 700)
+        .press("A", "another accent", 1200)
+        .press("t", "the light theme", 1800)
+        .press("s", "the settings", 2200)
+        .press("?", "every key", 2600);
+    d.save();
 }

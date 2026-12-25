@@ -32,9 +32,8 @@ and `aioptim`, `aioptim-core` and `@aioptim/cli` were free:
    `gh secret set NPM_TOKEN -R tinesoft/aioptim`.
 3. GitHub, Settings → Actions → General: tick "Allow GitHub Actions to create and approve pull requests". It is
    off, and the back-merge into `develop` opens one when `develop` has moved on.
-4. In the README, drop "It is not on npm or crates.io yet" and add the installs: `npx @aioptim/cli`,
-   `npm i -g @aioptim/cli`, `cargo install aioptim`, `install.sh` and the MSI. Do it before the release: npm
-   shows the README of the release tag.
+4. Done on 2026-12-25: the README has the installs, and no longer says that aioptim isn't published. They work
+   only once 1.0.0 is out. npm shows the README of the release tag.
 5. Land it on `develop` and wait for a green CI. Create `main` once, with `git push origin develop:main`. That
    push releases nothing, because there is no tag yet.
 6. Actions → Release → Run workflow, on `main`, with `first_release` ticked. It releases 1.0.0. A publish job

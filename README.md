@@ -7,90 +7,75 @@
 
 [![CI](https://github.com/tinesoft/aioptim/actions/workflows/ci.yml/badge.svg)](https://github.com/tinesoft/aioptim/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Crates.io](https://img.shields.io/crates/v/aioptim.svg)](https://crates.io/crates/aioptim)
+[![npm](https://img.shields.io/npm/v/@aioptim/cli.svg)](https://www.npmjs.com/package/@aioptim/cli)
 
 </div>
 
-AI Optimizer (`aioptim`) reads the AI coding sessions stored on your machine and shows, for each
-project, what to change to use fewer tokens, spend less and wander less. Every finding comes with
-the sessions behind it, an estimated saving and a fix.
+Find what to change in your projects to spend fewer tokens and less time on AI coding, from the
+sessions already on your machine (Claude Code, Codex CLI, Cursor, Copilot, opencode, Aider, Kiro, Zed
+and 11 more).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/screenshots/fixes-dark.png">
-  <img alt="The fixes screen: three projects, and what to change in one of them, with its impact, tokens and time" src="assets/images/screenshots/fixes-light.png">
-</picture>
+```sh
+npx @aioptim/cli
+```
 
-<sub>Every screenshot shows made-up projects.</sub>
+AI Optimizer (`aioptim`) reads those sessions and shows, for each project, what wastes tokens, money
+and time. Every finding comes with the sessions behind it, an estimated saving and a fix, which you can
+apply, undo and check later.
 
 > [!NOTE]
-> **Early version.** It reads the sessions of [19 harnesses](#harnesses), but only Claude Code has been
-> checked on real sessions, and a [retro](#retro) has only been run with Claude Code. It is not on npm
-> or crates.io yet.
+> **Only Claude Code has been checked on real sessions so far**, and a [retro](#retro) has only been
+> run with it. The other 18 harnesses are tested on made-up sessions: see
+> [Supported harnesses](#supported-harnesses).
 
-## Install
+---
 
-From source, with [Rust](https://rustup.rs) 1.94 or newer:
+<div align="center">
 
-```sh
-git clone https://github.com/tinesoft/aioptim.git
-cd aioptim
-cargo install --path crates/aioptim
-```
+![aioptim demo: findings by project, the sessions behind one, spend, sessions, before and after, and the harnesses](assets/images/demo/tour.gif)
+<br><em>Every demo and screenshot shows made-up projects.</em>
 
-## Use
+</div>
 
-```sh
-aioptim                                  # open the terminal UI
-aioptim findings                         # what to change, in every project, as text
-aioptim findings --project .             # only this project
-aioptim findings --harness cla,cdx       # only these harnesses
-aioptim findings --since 90d             # look back further (or: --since all)
-aioptim findings --min-sessions 3        # ask for more evidence
-aioptim findings --json                  # one finding per line, for scripts
-aioptim fix <finding>                    # show the change, then write it after a yes
-aioptim undo                             # the fixes you applied, and whether they worked
-aioptim undo <fix>                       # take one back, after a yes
-aioptim retro .                          # have a model judge what the rules can't, after asking
-aioptim retro . --with codex             # with this harness: claude, codex or opencode
-aioptim report .                         # write a report here: --format html, md or json
-aioptim report . --evidence              # with session titles and excerpts
-aioptim report --global                  # about your global setup
-aioptim sources                          # each harness, and what it lets aioptim find
-aioptim prices                           # the date of the model prices
-aioptim prices update                    # download newer ones, after asking
-```
+---
 
-Without a terminal, `aioptim` prints the findings. `fix`, `undo <fix>`, `retro` and `prices update`
-ask first, so they refuse to run without one.
+## Features
 
-In the terminal UI, `1` to `4` change the view (fixes, spend, sessions, before and after), `enter`
-opens a finding, `a` shows what its fix changes and asks before it writes, `u` takes a fix back, `r`
-runs a retro, `x` writes a report, and `?` lists every key. The mouse works too. It needs a terminal
-of 100×30, and is usable while it reads your sessions for the first time.
+- 🔎 **28 rules, no model.** They find wasted tokens, wandering, slow work, agent files that cost more
+  than they help, and corrections you keep repeating: see [What it finds](#what-it-finds).
+- 🧾 **Evidence for every finding.** The sessions that show it, and how its saving is worked out. A
+  finding that can't be sure is marked **possible** and says why.
+- 🛠️ **Fixes you confirm.** You see the whole diff before anything is written, and every fix can be
+  undone. Some fixes are a task to copy to your harness, or a habit, with nothing to write.
+- 📉 **Before and after.** Once 10 sessions have run since a fix, aioptim compares how often the problem
+  happened. It shows a trend, not proof of the cause.
+- 🗂️ **19 harnesses.** Each is read in its own store and format, as far as what it records allows.
+- 🧠 **An optional retro.** A model judges what rules can't, through a harness you already use, after
+  showing what is sent and what it may cost: see [Retro](#retro).
+- 📄 **Reports** as HTML, Markdown or JSON, without session titles and excerpts unless you ask.
+- 🤖 **Headless mode.** The same findings as plain text or JSON lines, for scripts.
+- 🔒 **Safe by default.** Session stores are only read, nothing uses the network without asking, and
+  secrets it recognises are redacted: see [Your data](#your-data).
+- 🎨 Dark and light themes, three accents, mouse support, Linux, macOS and Windows.
 
-### From a finding to a result
+## Demos
 
-A finding shows the sessions behind it, how its saving is worked out, and the fix:
+**From a finding to a fix, and back.** The evidence, the whole diff, the write, and the undo:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/screenshots/finding-dark.png">
-  <img alt="A finding: the sessions that show it, how the saving is worked out, and the line to add to CLAUDE.md" src="assets/images/screenshots/finding-light.png">
-</picture>
+![A finding is opened, its fix is shown as a diff, written, then undone](assets/images/demo/fix.gif)
 
-You see the whole change before anything is written. Some fixes are a task to copy to your harness,
-or a habit, with nothing to write:
+**Filters, dialogs and themes.** What a retro would send, a report, the settings and every key:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/screenshots/apply-dark.png">
-  <img alt="The question before a fix is written: its diff, the file, and what the new lines cost in every session" src="assets/images/screenshots/apply-light.png">
-</picture>
+![Findings filtered and sorted, the retro and report dialogs, accents, the light theme, settings and keys](assets/images/demo/options.gif)
 
-Once 10 sessions have run since, aioptim compares how often the problem happened before and after. It
-shows a trend, not proof of the cause:
+## Screenshots
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/screenshots/before-after-dark.png">
-  <img alt="Before and after: how often a file was read again, per session, before the fix and since" src="assets/images/screenshots/before-after-light.png">
-</picture>
+| A finding: its sessions, saving and fix                                                                                                                                                                                                                                                | Before a fix is written: its diff                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/images/screenshots/finding-dark.png"><img alt="A finding: the sessions that show it, how the saving is worked out, and the line to add to CLAUDE.md" src="assets/images/screenshots/finding-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/images/screenshots/apply-dark.png"><img alt="The question before a fix is written: its diff, the file, and what the new lines cost in every session" src="assets/images/screenshots/apply-light.png"></picture> |
+| **Before and after a fix**                                                                                                                                                                                                                                                             | **Spend: where the tokens went**                                                                                                                                                                                                                                                     |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/images/screenshots/before-after-dark.png"><img alt="Before and after: how often a file was read again, per session, before the fix and since" src="assets/images/screenshots/before-after-light.png"></picture>   | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/images/screenshots/spend-dark.png"><img alt="The spend screen: weighted tokens a day, by project and by harness" src="assets/images/screenshots/spend-light.png"></picture>                                     |
 
 ## What it finds
 
@@ -153,7 +138,7 @@ Dollars are API prices, not what a subscription costs you.
 The limits were tuned on one machine's Claude Code sessions, where 9 of the 28 rules had hits. The
 others are only proven by tests, so read their findings with more care.
 
-## Harnesses
+## Supported harnesses
 
 What a harness records decides what aioptim can find:
 
@@ -188,7 +173,185 @@ the harness's source code or documentation and is tested on made-up sessions, so
 more likely. If a number looks wrong, please
 [open an issue](https://github.com/tinesoft/aioptim/issues), without session text.
 
-## Retro
+`aioptim sources` prints where each store lives on your machine, how many sessions it holds and what it
+lets aioptim find.
+
+---
+
+## Installation
+
+<details>
+<summary><strong>npm (all platforms, no install)</strong></summary>
+
+With Node 18 or newer:
+
+```sh
+npx @aioptim/cli
+```
+
+Or install it globally:
+
+```sh
+npm install -g @aioptim/cli
+```
+
+</details>
+
+<details>
+<summary><strong>Linux / macOS</strong></summary>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tinesoft/aioptim/main/install.sh | sh
+```
+
+Pass `--version` to pin a release, or `--to <dir>` to choose where the binary goes:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tinesoft/aioptim/main/install.sh | sh -s -- --version 1.0.0
+```
+
+</details>
+
+<details>
+<summary><strong>Windows</strong></summary>
+
+**Option 1: MSI installer (recommended).** Download `aioptim-*-x86_64-pc-windows-msvc.msi` from the
+[Releases page](https://github.com/tinesoft/aioptim/releases) and run it. It adds `aioptim` to your
+`PATH` and appears in Add/Remove Programs.
+
+Silent install, from an administrator prompt, with the version you downloaded:
+
+```powershell
+msiexec /i aioptim-v1.0.0-x86_64-pc-windows-msvc.msi /quiet /norestart
+```
+
+**Option 2: ZIP.** Download `aioptim-*-x86_64-pc-windows-msvc.zip`, extract it, and put `aioptim.exe`
+in a folder on your `PATH`:
+
+```powershell
+Expand-Archive aioptim-*-x86_64-pc-windows-msvc.zip -DestinationPath aioptim
+```
+
+</details>
+
+<details>
+<summary><strong>GitHub Releases (all platforms)</strong></summary>
+
+Download the archive for your platform from the
+[Releases page](https://github.com/tinesoft/aioptim/releases), extract it, and put `aioptim` on your
+`PATH`.
+
+| Platform            | Archive                                      |
+| ------------------- | -------------------------------------------- |
+| Linux x86_64        | `aioptim-*-x86_64-unknown-linux-gnu.tar.gz`  |
+| Linux aarch64       | `aioptim-*-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Intel         | `aioptim-*-x86_64-apple-darwin.tar.gz`       |
+| macOS Apple Silicon | `aioptim-*-aarch64-apple-darwin.tar.gz`      |
+| Windows x86_64      | `aioptim-*-x86_64-pc-windows-msvc.zip`       |
+
+</details>
+
+<details>
+<summary><strong>Verifying release provenance</strong></summary>
+
+Every release archive carries a
+[GitHub Artifact Attestation](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)
+proving it was built by this repo's `release.yml` from the tagged commit:
+
+```sh
+gh attestation verify aioptim-v1.0.0-x86_64-unknown-linux-gnu.tar.gz --owner tinesoft
+```
+
+</details>
+
+<details>
+<summary><strong>Cargo</strong></summary>
+
+With [Rust](https://rustup.rs) 1.94 or newer:
+
+```sh
+cargo install aioptim
+```
+
+</details>
+
+<details>
+<summary><strong>Build from source</strong></summary>
+
+```sh
+git clone https://github.com/tinesoft/aioptim.git
+cd aioptim
+cargo build --release -p aioptim
+# Binary: dist/target/release/aioptim
+```
+
+</details>
+
+---
+
+## Usage
+
+Run with no arguments to open the terminal UI. The first run reads your sessions while you browse;
+later runs only read what changed. It needs a terminal of 100×30.
+
+```sh
+aioptim
+```
+
+### Keys
+
+| Key          | Action                                       |
+| ------------ | -------------------------------------------- |
+| `1`–`4`      | fixes · spend · sessions · before and after  |
+| `j`/`k` `↑↓` | move                                         |
+| `tab`        | projects or fixes                            |
+| `enter`      | open a finding                               |
+| `n`/`N`      | next / previous finding                      |
+| `a`          | apply a fix, after its diff                  |
+| `c`          | copy a fix                                   |
+| `i`          | ignore a finding                             |
+| `u`          | undo an applied fix                          |
+| `r`          | run a retro on this project                  |
+| `x`          | write a report                               |
+| `f`          | filter by kind                               |
+| `o`          | sort                                         |
+| `$`          | show or hide dollars                         |
+| `S`          | sources                                      |
+| `s`          | settings, each change saved to `config.toml` |
+| `t` / `A`    | dark / light theme · cycle accent            |
+| `` ` ``      | every screen by name                         |
+| `?`          | help · `esc` back · `q` quit                 |
+
+Every row, tab and button can be clicked too.
+
+### Headless
+
+Without a terminal, `aioptim` prints the findings. `fix`, `undo <fix>`, `retro` and `prices update` ask
+first, so they refuse to run without one.
+
+```sh
+aioptim findings                         # what to change, in every project, as text
+aioptim findings --project .             # only this project
+aioptim findings --harness cla,cdx       # only these harnesses
+aioptim findings --since 90d             # look back further (or: --since all)
+aioptim findings --min-sessions 3        # ask for more evidence
+aioptim findings --json                  # one finding per line, for scripts
+aioptim fix <finding>                    # show the change, then write it after a yes
+aioptim undo                             # the fixes you applied, and whether they worked
+aioptim undo <fix>                       # take one back, after a yes
+aioptim retro .                          # have a model judge what the rules can't, after asking
+aioptim retro . --with codex             # with this harness: claude, codex or opencode
+aioptim report .                         # write a report here: --format html, md or json
+aioptim report . --evidence              # with session titles and excerpts
+aioptim report --global                  # about your global setup
+aioptim sources                          # each harness, and what it lets aioptim find
+aioptim prices                           # the date of the model prices
+aioptim prices update                    # download newer ones, after asking
+```
+
+Run `aioptim --help` for every option.
+
+### Retro
 
 `aioptim retro <project>` has a model judge what rules can't: instructions that change nothing, review
 rules to add, information the agent was missing, and vague first prompts. It also confirms or
@@ -208,31 +371,10 @@ diff that you confirm, and its fixes aren't measured before and after. **A retro
 run for real with Claude Code**: for Codex CLI and opencode, the flags come from their documentation,
 and the tests use a fake harness.
 
-## Your data
+### Configuration and data
 
-- **Session stores are only read.** A project or your own setup changes only when you say yes to the
-  diff that aioptim shows. aioptim never commits to Git.
-- **Every fix can be undone.** The files are backed up first, in aioptim's own folder. Undoing keeps
-  what you edited since, and says so when it can't.
-- **No network**, except when you update the prices or run a retro. Both ask first.
-- **A retro sends excerpts of your sessions** to the provider of the harness you run it with: Claude
-  Code, Codex CLI or opencode. It shows what and about how much first, and replaces the secrets it
-  recognises. The model can't change your files: see [Retro](#retro) for each harness's limits.
-- **A report has no session titles or excerpts** unless you add `--evidence`.
-- **Numbers only.** aioptim keeps numbers about each session after your harness deletes it, but no
-  session text, command or prompt.
-- **Secrets are redacted** in everything it shows, when they look like one. Read a report made with
-  `--evidence` before you share it.
-- **Databases are read from a copy**, so reading one needs as much free disk as its size. Cursor's can
-  be tens of GB.
-
-The database is in your platform's data directory (`~/.local/share/aioptim` on Linux,
-`~/Library/Application Support/aioptim` on macOS, `%APPDATA%\aioptim` on Windows). `AIOPTIM_HOME`
-moves it, and the settings, elsewhere.
-
-## Settings
-
-`~/.aioptim/config.toml`, which the settings screen (`s`) writes too; every line is optional:
+`~/.aioptim/config.toml` keeps the settings, which the settings screen (`s`) writes too; every line is
+optional:
 
 ```toml
 since_days = 30            # how far back to look; 0 for everything
@@ -251,10 +393,36 @@ cache_read = 0.2           # optional
 cache_write = 2.5          # optional
 ```
 
+The database is in your platform's data directory (`~/.local/share/aioptim` on Linux,
+`~/Library/Application Support/aioptim` on macOS, `%APPDATA%\aioptim` on Windows). `AIOPTIM_HOME`
+moves it, and the settings, elsewhere.
+
+---
+
+## Your data
+
+- **Session stores are only read.** A project or your own setup changes only when you say yes to the
+  diff that aioptim shows. aioptim never commits to Git.
+- **Every fix can be undone.** The files are backed up first, in aioptim's own folder. Undoing keeps
+  what you edited since, and says so when it can't.
+- **No network**, except when you update the prices or run a retro. Both ask first.
+- **A retro sends excerpts of your sessions** to the provider of the harness you run it with: Claude
+  Code, Codex CLI or opencode. It shows what and about how much first, and replaces the secrets it
+  recognises. The model can't change your files: see [Retro](#retro) for each harness's limits.
+- **A report has no session titles or excerpts** unless you add `--evidence`.
+- **Numbers only.** aioptim keeps numbers about each session after your harness deletes it, but no
+  session text, command or prompt.
+- **Secrets are redacted** in everything it shows, when they look like one. Read a report made with
+  `--evidence` before you share it.
+- **Databases are read from a copy**, so reading one needs as much free disk as its size. Cursor's can
+  be tens of GB.
+
+---
+
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the tests, adding a rule or a
-harness, and the commit conventions.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the tests,
+adding a rule or a harness, and the commit conventions.
 
 ## License
 

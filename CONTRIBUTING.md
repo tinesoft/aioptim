@@ -268,15 +268,17 @@ The app icons and the README header are generated and committed. Regenerate them
 node tools/scripts/export-icons.mjs
 ```
 
-### Screenshots
+### Screenshots and demos
 
-The README's screenshots are drawn by the real terminal UI on a made-up home
+The README's screenshots and demo GIFs are drawn by the real terminal UI on a made-up home
 (`crates/aioptim/tests/screenshots.rs`), never on real sessions. Regenerate them when a screen they
 show changes, and look at them before you commit:
 
 ```sh
-node tools/scripts/screenshots.mjs    # → assets/images/screenshots; needs the JetBrains Mono font
+node tools/scripts/screenshots.mjs    # → assets/images/{screenshots,demo}
 ```
+
+It needs the JetBrains Mono font and ImageMagick's `magick`.
 
 ---
 

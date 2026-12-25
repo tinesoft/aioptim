@@ -93,6 +93,11 @@ run_command "sudo apt-get update"
 run_command "sudo apt-get install -y sox"
 echo "✅ Done"
 
+echo -e "\n🎞️ Installing ImageMagick (joins the README's demo GIFs: tools/scripts/screenshots.mjs)..."
+run_command "sudo apt-get install -y imagemagick"
+run_command "magick -version" # version 7: older ones only have 'convert'
+echo "✅ Done"
+
 echo -e "\n💰 Installing RTK (for Tokenomics)..."
 run_command "curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh"
 run_command "RTK_TELEMETRY_DISABLED=1 rtk init -g --auto-patch" #init for Claude Code
