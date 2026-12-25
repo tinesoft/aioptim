@@ -6,7 +6,7 @@ use ratatui::style::Color;
 
 use super::canvas::{clip, Canvas, Rect};
 use super::{button, diff_row, diff_rows, finding, paragraph, DiffRow};
-use crate::app::{App, Asked, Change, Click, Modal, SCREENS};
+use crate::app::{App, Asked, Change, Click, Modal};
 use crate::report::Format;
 use crate::runner;
 use crate::text::{dollars, plural, tokens};
@@ -15,7 +15,7 @@ pub(super) fn draw(c: &mut Canvas, app: &App, modal: Modal) {
     match modal {
         Modal::Help => help(c),
         Modal::Quit => quit(c),
-        Modal::Screens(at) => screens(c, at),
+        Modal::Palette => palette(c, app),
         Modal::Prices => prices(c, app),
         Modal::Retro => {
             if let Some(asked) = &app.retro {
@@ -71,7 +71,7 @@ const LOOK: Keys = &[
     ("$", "show or hide dollars"),
     ("t A", "theme, accent"),
     ("S s", "sources, settings"),
-    ("` q", "all screens, quit"),
+    (": q", "commands, quit"),
 ];
 const COMMANDS: &[&str] = &[
     "aioptim findings --project .",
@@ -113,18 +113,40 @@ fn quit(c: &mut Canvas) {
     button(c, next, b.y + 5, "esc stay", false, ESC);
 }
 
-fn screens(c: &mut Canvas, at: usize) {
-    let b = open(c, 48, SCREENS.len() as i32 + 6, "Screens");
+fn palette(c: &mut Canvas, app: &App) {
+    // At the smallest size, 100×30, every command still has its row.
+    let h = (c.rows() - 3).min(28);
+    let b = open(c, 66, h, "Command palette");
     let p = c.p;
-    for (i, (name, _)) in SCREENS.iter().enumerate() {
-        let y = b.y + 3 + i as i32;
-        let on = i == at;
+    let (x, right) = (b.x + 3, b.right() - 3);
+    let commands = app.commands();
+    let picked = app.picked_command(commands.len());
+
+    c.put(x, b.y + 2, '›', p.accent, None, true);
+    let query = &app.palette.query;
+    if query.is_empty() {
+        c.text(x + 2, b.y + 2, "type to filter…", p.faint, None, false);
+    } else {
+        let n = c.text(x + 2, b.y + 2, &clip(query, 40), p.fg, None, true);
+        c.put(x + 2 + n, b.y + 2, ' ', p.fg, Some(p.accent), false);
+    }
+    let count = plural(commands.len() as u32, "command");
+    c.rt(right, b.y + 2, &count, p.faint, None, false);
+    c.text(b.x + 2, b.y + 3, &"─".repeat(62), p.border, None, false);
+
+    if commands.is_empty() {
+        c.text(x, b.y + 4, "no command matches", p.dim, None, false);
+    }
+    for (i, (label, command)) in commands.into_iter().enumerate() {
+        let row = Rect::new(b.x + 1, b.y + 4 + i as i32, b.w - 2, 1);
+        let on = i == picked;
         if on {
-            c.fill(Rect::new(b.x + 2, y, b.w - 4, 1), p.sel);
+            c.selected(row, true);
         }
         let fg = if on { p.sel_fg } else { p.fg };
-        c.text(b.x + 4, y, name, fg, None, on);
-        c.reg(b.x + 2, y, b.w - 4, 1, Click::Screen(i));
+        c.text(x, row.y, label, fg, None, on);
+        c.rt(right, row.y, &command.key(), p.accent, None, true);
+        c.reg(row.x, row.y, row.w, 1, Click::Command(command));
     }
 }
 

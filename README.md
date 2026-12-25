@@ -314,7 +314,7 @@ aioptim
 | `S`          | sources                                      |
 | `s`          | settings, each change saved to `config.toml` |
 | `t` / `A`    | dark / light theme · cycle accent            |
-| `` ` ``      | every screen by name                         |
+| `:`          | command palette: type to find a command      |
 | `?`          | help · `esc` back · `q` quit                 |
 
 Every row, tab and button can be clicked too.

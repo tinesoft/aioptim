@@ -67,10 +67,11 @@ fn left_hints(app: &App) -> Vec<Hint> {
     let mv: Hint = ("↑↓", "move", None);
     let view: Hint = ("1–4", "view", None);
     match app.modal {
-        Some(Modal::Screens(_)) => {
+        Some(Modal::Palette) => {
             return vec![
-                ("↑↓", "pick", None),
-                ("enter", "open", enter),
+                ("type", "filter", None),
+                mv,
+                ("enter", "run", enter),
                 ("esc", "close", esc),
             ]
         }
@@ -171,12 +172,7 @@ pub(super) fn hints(c: &mut Canvas, app: &App) {
         return;
     }
     let mut right = cols - 3;
-    for (k, what) in [
-        ('?', "help"),
-        ('s', "settings"),
-        ('S', "sources"),
-        ('`', "screens"),
-    ] {
+    for (k, what) in [('?', "help"), ('s', "settings"), (':', "commands")] {
         let n = width(what) + 2;
         right -= n;
         if right <= x + 1 {

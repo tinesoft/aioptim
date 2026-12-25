@@ -7,6 +7,7 @@
 //! drawing in `ui::modals`.
 
 mod changes;
+mod palette;
 mod retro;
 mod settings;
 mod worker;
@@ -30,6 +31,8 @@ use ratatui::Frame;
 use crate::report::Format;
 use crate::theme::Palette;
 use crate::ui::canvas::Rect;
+pub use palette::Command;
+use palette::CommandSearch;
 pub(crate) use retro::Asked;
 pub(crate) use settings::SETTINGS;
 use worker::{Act, News, Worker};
@@ -104,8 +107,8 @@ impl Sort {
 pub(crate) enum Modal {
     Help,
     Quit,
-    /// Every screen, with the one picked.
-    Screens(usize),
+    /// The commands; [`App::palette`] is what was typed.
+    Palette,
     /// Asks before the price table is downloaded.
     Prices,
     /// Asks before a fix is applied or undone; [`App::change`] is what it would write.
@@ -122,27 +125,6 @@ pub(crate) enum Change {
     Apply(Preview),
     Undo(UndoPreview),
 }
-
-/// A main screen, or one that is a dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Screen {
-    Main(View),
-    Retro,
-    Report,
-}
-
-/// The screens the backquote key lists.
-pub(crate) const SCREENS: [(&str, Screen); 9] = [
-    ("1 · Fixes", Screen::Main(View::Fixes)),
-    ("Finding and its fix", Screen::Main(View::Finding)),
-    ("2 · Spend", Screen::Main(View::Spend)),
-    ("3 · Sessions", Screen::Main(View::Sessions)),
-    ("4 · Before and after", Screen::Main(View::Results)),
-    ("Sources and tiers", Screen::Main(View::Sources)),
-    ("Settings", Screen::Main(View::Settings)),
-    ("LLM retro", Screen::Retro),
-    ("Export a report", Screen::Report),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tone {
@@ -177,7 +159,7 @@ pub enum Click {
     Setting(usize),
     /// A setting and the place of one of its values.
     Choice(usize, usize),
-    Screen(usize),
+    Command(Command),
     /// A harness that can run the retro.
     Runner(usize),
     /// A format of a report.
@@ -215,6 +197,7 @@ pub struct App {
     pub(crate) harness: usize,
     pub(crate) setting: usize,
     pub(crate) modal: Option<Modal>,
+    pub(crate) palette: CommandSearch,
     pub(crate) toast: Option<Toast>,
     pub(crate) ticks: u64,
     pub(crate) scan: Scan,
@@ -282,6 +265,7 @@ impl App {
             harness: 0,
             setting: 0,
             modal: None,
+            palette: CommandSearch::default(),
             toast: None,
             ticks: 0,
             scan: Scan::default(),
@@ -657,7 +641,7 @@ impl App {
                 self.setting = setting;
                 self.choose(value);
             }
-            Click::Screen(i) => self.jump(i),
+            Click::Command(command) => return self.run(command),
             Click::Runner(i) => self.pick_runner(i),
             Click::Format(i) => self.modal = Some(Modal::Report(i)),
             // A click beside the dialog is no reason to stop a retro that costs tokens.
@@ -685,6 +669,9 @@ impl App {
     }
 
     fn press(&mut self, key: KeyCode) -> Control {
+        if self.modal == Some(Modal::Palette) {
+            return self.palette_key(key);
+        }
         let key = match key {
             KeyCode::Char('j') => KeyCode::Down,
             KeyCode::Char('k') => KeyCode::Up,
@@ -716,7 +703,7 @@ impl App {
             KeyCode::Char('4') => self.go(View::Results),
             KeyCode::Char('S') => self.view = View::Sources,
             KeyCode::Char('s') => self.view = View::Settings,
-            KeyCode::Char('`') => self.modal = Some(Modal::Screens(0)),
+            KeyCode::Char(':' | '`') => self.open_palette(),
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('q') => self.modal = Some(Modal::Quit),
             KeyCode::Char('$') => self.dollars = !self.dollars,
@@ -825,13 +812,6 @@ impl App {
             (Modal::Quit, KeyCode::Char('q') | KeyCode::Enter) => return Control::Quit,
             (Modal::Retro, KeyCode::Esc) => self.close_retro(),
             (_, KeyCode::Esc) | (Modal::Help, KeyCode::Char('?')) => self.modal = None,
-            (Modal::Screens(at), KeyCode::Down) => {
-                self.modal = Some(Modal::Screens((at + 1).min(SCREENS.len() - 1)));
-            }
-            (Modal::Screens(at), KeyCode::Up) => {
-                self.modal = Some(Modal::Screens(at.saturating_sub(1)));
-            }
-            (Modal::Screens(at), KeyCode::Enter) => self.jump(at),
             (Modal::Change, KeyCode::Down) => self.diff_top.set(self.diff_top.get() + 1),
             (Modal::Change, KeyCode::Up) => {
                 self.diff_top.set(self.diff_top.get().saturating_sub(1));
@@ -861,22 +841,6 @@ impl App {
             _ => {}
         }
         Control::Continue
-    }
-
-    fn jump(&mut self, at: usize) {
-        self.modal = None;
-        let view = match SCREENS[at].1 {
-            Screen::Main(view) => view,
-            Screen::Retro => return self.ask_retro(),
-            Screen::Report => return self.ask_report(),
-        };
-        match view {
-            View::Finding if self.selected_fix().is_none() => {
-                self.say("there is no finding to show", Tone::Info);
-            }
-            view @ (View::Fixes | View::Spend | View::Sessions | View::Results) => self.go(view),
-            view => self.view = view,
-        }
     }
 
     fn copy(&mut self) {

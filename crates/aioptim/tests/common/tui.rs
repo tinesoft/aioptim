@@ -257,6 +257,7 @@ impl Tui {
             "enter" => vec![KeyCode::Enter],
             "esc" => vec![KeyCode::Esc],
             "tab" => vec![KeyCode::Tab],
+            "backspace" => vec![KeyCode::Backspace],
             "down" => vec![KeyCode::Down],
             "up" => vec![KeyCode::Up],
             "left" => vec![KeyCode::Left],

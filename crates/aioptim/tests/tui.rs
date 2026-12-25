@@ -76,8 +76,8 @@ fn modals_look_like_the_design() {
     both_modes("help", &home, |t| {
         t.press("?");
     });
-    both_modes("screens", &home, |t| {
-        t.press("`");
+    both_modes("commands", &home, |t| {
+        t.press(":");
     });
     both_modes("quit", &home, |t| {
         t.press("q");
@@ -284,6 +284,79 @@ fn the_wheel_moves_the_selection() {
     keys.press("down");
     assert_eq!(t.screen(), keys.screen());
     assert_eq!(t.at("┤ Why, and the fix ├"), before);
+}
+
+#[test]
+fn the_command_palette_finds_and_runs_commands() {
+    let mut t = Tui::open(&Home::busy());
+    t.press(":");
+    t.expect(&["┤ Command palette ├", "type to filter…", "enter run"]);
+    // Letters that move elsewhere are typed here.
+    t.press("jk");
+    t.expect(&["› jk", "0 commands", "no command matches"]);
+    t.press("enter");
+    t.expect(&["┤ Command palette ├"]);
+    t.press("backspace");
+    t.press("backspace");
+    t.press("REPORT");
+    t.expect(&["1 command ", "Export a report"]);
+    t.press("enter");
+    t.expect(&["┤ Export a report ├"]);
+    t.press("esc");
+
+    t.press(":");
+    t.expect(&["type to filter…"]);
+    t.press("down");
+    t.press("enter");
+    t.expect(&["Weighted tokens a day"]);
+
+    t.click(": commands");
+    t.click("Update the prices");
+    t.expect(&["┤ Update the prices? ├"]);
+    t.press("esc");
+    t.expect(&["Look back"]);
+
+    for close in [":", "`", "esc"] {
+        t.press("`");
+        t.expect(&["┤ Command palette ├"]);
+        t.press(close);
+        t.expect_not(&["┤ Command palette ├"]);
+    }
+}
+
+#[test]
+fn the_command_palette_lists_what_works_in_the_view() {
+    let home = Home::re_reading();
+    let mut t = Tui::open(&home);
+    t.press(":");
+    t.expect(&["Apply the selected fix", "Change the sort order"]);
+    t.click("Open the selected finding");
+    t.expect(&["┤ Evidence ├"]);
+    t.press(":");
+    t.expect(&["Next finding"]);
+    t.expect_not(&["Open the selected finding", "Change the sort order"]);
+    t.press("esc");
+    t.press("4:");
+    t.expect_not(&["selected f", "Next finding"]);
+
+    home.apply(RE_READ, 0);
+    let mut t = Tui::open(&home);
+    t.press(":");
+    t.expect(&["Undo the selected fix"]);
+    t.expect_not(&["Apply the selected fix"]);
+    t.press("esc");
+    t.press("4:");
+    t.expect(&["Undo the selected fix"]);
+}
+
+#[test]
+fn every_command_fits_the_smallest_terminal() {
+    let mut t = Tui::sized(&Home::busy(), 100, 30);
+    t.settle();
+    t.press(":");
+    t.expect(&["Go to Fixes", "Quit  ", "╯"]);
+    t.click("Quit  ");
+    t.expect(&["Leave AI Optimizer?"]);
 }
 
 #[test]

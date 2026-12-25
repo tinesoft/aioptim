@@ -15,6 +15,7 @@ The spec is `.scratch/aioptim/spec.md`, a copy of the doc https://claude.ai/arti
 | `v*()` methods (cell geometry, copy)         | `crates/aioptim/src/ui/*` (ratatui), one module per screen |
 | `C(k)` colour keys, `theme` / `accent`       | `crates/aioptim/src/theme.rs`                                   |
 | `press(k)`, `onKey`, `modal` names           | `press`, `view_key` and `modal_key` in `crates/aioptim/src/app/mod.rs` |
+| `commands()`                                 | `crates/aioptim/src/app/palette.rs`; `PREVIEWS` stay in the prototype |
 | `H` table (harness chips, tiers)             | `harnesses!` in `crates/aioptim-core/src/model.rs`              |
 | `F` list (titles, reasons, fixes)            | `crates/aioptim-core/src/findings/describe.rs` and `setup_rules.rs` |
 
@@ -63,4 +64,4 @@ A small change made in code first (wording, a label), when the maintainer skips 
 
 ## Verifying a design change
 
-Before publishing, extract the prototype's script and run `node --check` on it. After publishing, open the artifact and press `` ` `` to jump to the changed screen; check it at 132×40 and in both themes.
+Before publishing, extract the prototype's script and run `node --check` on it. After publishing, open the artifact and press `:` and go to the changed screen (the commands marked `demo` show states no command opens); check it at 132×40 and in both themes.

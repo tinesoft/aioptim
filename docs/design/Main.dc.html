@@ -23,7 +23,7 @@ a{color:#e6b552}a:hover{color:#f3cd80}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["fixes","finding","spend","sessions","proof","sources","settings","splash","apply","undo","retro","report","prices","help","small"],"default":"fixes","tsType":"string","section":"Screen"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","tsType":"string"},"accent":{"editor":"enum","options":["amber","teal","indigo"],"default":"amber","tsType":"string"},"still":{"editor":null,"default":"no"},"$preview":{"width":1280,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["fixes","finding","spend","sessions","proof","sources","settings","splash","apply","undo","retro","report","prices","help","small","commands"],"default":"fixes","tsType":"string","section":"Screen"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","tsType":"string"},"accent":{"editor":"enum","options":["amber","teal","indigo"],"default":"amber","tsType":"string"},"still":{"editor":null,"default":"no"},"$preview":{"width":1280,"height":800}}'>
 // Screen grid (132 x 40): header 0 · summary 2-5 · content 7-35 · hints 37 · status 39 · side margins 3
 const COLS = 132, ROWS = 40, LH = 1.3;
 const THEMES = {
@@ -138,7 +138,8 @@ const PF = [
   {t:'Ask for the login check', pr:'infra-terraform', rule:'retry loop', on:'Dec 05', b:3.9, a:3.7, u:'fails', n:14, s:[4,4,3,4,4,4,4,3,4,4,4,3]},
   {t:'Point to the theme tokens', pr:'web-dashboard', rule:'re-read', on:'Dec 20', b:6.2, a:null, u:'reads', n:3, s:[6,7,6,6,6,6]},
 ];
-const SCREENS = [['fixes','1 · Fixes'],['finding','Finding and its fix'],['spend','2 · Spend'],['sessions','3 · Sessions'],['proof','4 · Before and after'],['sources','Sources and tiers'],['settings','Settings'],['splash','First scan'],['apply','Apply a fix'],['undo','Undo a fix'],['retro','LLM retro'],['report','Export a report'],['prices','Update the prices'],['help','Help'],['small','Terminal too small'],['light','Light theme']];
+// states no command opens: the palette lists them as previews, for this prototype only
+const PREVIEWS = [['splash','First scan'],['apply','Apply a fix'],['undo','Undo a fix'],['small','Terminal too small']];
 
 class Component extends DCLogic {
   constructor(props){
@@ -151,7 +152,7 @@ class Component extends DCLogic {
   stateFor(id){
     const b = {view:'fixes', prev:'fixes', pane:'fixes', modal:null, toast:null, exited:false, pi:0, fi:0, cat:'all', sort:'impact'};
     const o = { fixes:{}, finding:{view:'finding'}, spend:{view:'spend'}, sessions:{view:'sessions', si:0}, proof:{view:'proof', pfi:0}, sources:{view:'sources', hi:0}, settings:{view:'settings', seti:0}, splash:{view:'splash', scan:this.still?62:0},
-      apply:{view:'finding', modal:'apply'}, undo:{view:'proof', pfi:0, modal:'undo'}, retro:{modal:'retro'}, report:{modal:'report'}, prices:{view:'settings', seti:4, modal:'prices'}, small:{view:'small'}, help:{modal:'help'}, light:{theme:'light'} }[id] || {};
+      apply:{view:'finding', modal:'apply'}, undo:{view:'proof', pfi:0, modal:'undo'}, retro:{modal:'retro'}, report:{modal:'report'}, prices:{view:'settings', seti:4, modal:'prices'}, small:{view:'small'}, help:{modal:'help'}, commands:{modal:'palette', palQuery:'', palSel:0}, light:{theme:'light'} }[id] || {};
     return Object.assign(b, o);
   }
   jump(id){ this.setState(this.stateFor(id)); if(id==='splash') this.scan(); }
@@ -224,12 +225,12 @@ class Component extends DCLogic {
   hints(){
     const v = this.state.view, m = this.state.modal, y = 37; let L;
     const f = this.cur();
-    if(m) L = {apply:[['enter','apply'],['c','copy'],['esc','cancel']], undo:[['enter','undo'],['esc','cancel']], prices:[['enter','download'],['esc','cancel']], retro:[['←→','runner'],['enter','run'],['esc','cancel']], report:[['↑↓','format'],['enter','write'],['esc','cancel']], jump:[['↑↓','pick'],['enter','open'],['esc','close']]}[m]||[['esc','close']];
+    if(m) L = {apply:[['enter','apply'],['c','copy'],['esc','cancel']], undo:[['enter','undo'],['esc','cancel']], prices:[['enter','download'],['esc','cancel']], retro:[['←→','runner'],['enter','run'],['esc','cancel']], report:[['↑↓','format'],['enter','write'],['esc','cancel']], palette:[['type','filter'],['↑↓','move'],['enter','run'],['esc','close']]}[m]||[['esc','close']];
     else L = { fixes:[['↑↓','move'],['tab','projects'],['enter','open'],['a','apply'],['c','copy'],['f','filter'],['o','sort'],['r','retro']], finding:[['a',f&&f.kind==='habit'?'mark done':'apply'],['c','copy'],['i','ignore'],['n/N','next / previous'],['esc','back']],
       spend:[['$','dollars '+(this.state.usd?'on':'off')],['1–4','view'],['x','report']], sessions:[['↑↓','move'],['enter','open its top fix'],['1–4','view']], proof:[['↑↓','move'],['u','undo the fix'],['1–4','view']], sources:[['↑↓','move'],['esc','back']], settings:[['↑↓','move'],['←→','change'],['esc','back']] }[v]||[];
     let x = 3; const K = {'enter':'Enter','esc':'Escape','tab':'Tab','n/N':'n'};
-    L.forEach(([k,d],i)=>{ if(i){ this.text(x,y,' · ','faint'); x += 3; } const x0 = x; x += this.text(x,y,k,'accent',null,true)+1; x += this.text(x,y,d,'dim'); if(!/[↑←–]/.test(k)) this.reg(x0,y,x-x0,1,()=>this.press(K[k]||k)); });
-    if(!m){ let r = COLS-3; [['?','help'],['s','settings'],['S','sources'],['`','screens']].forEach(([k,d])=>{ const n = d.length+2; r -= n; this.text(r,y,k,'accent',null,true); this.text(r+2,y,d,'dim'); this.reg(r,y,n,1,()=>this.press(k)); r -= 2; }); }
+    L.forEach(([k,d],i)=>{ if(i){ this.text(x,y,' · ','faint'); x += 3; } const x0 = x; x += this.text(x,y,k,'accent',null,true)+1; x += this.text(x,y,d,'dim'); if(!/[↑←–]|type/.test(k)) this.reg(x0,y,x-x0,1,()=>this.press(K[k]||k)); });
+    if(!m){ let r = COLS-3; [['?','help'],['s','settings'],[':','commands']].forEach(([k,d])=>{ const n = d.length+2; r -= n; this.text(r,y,k,'accent',null,true); this.text(r+2,y,d,'dim'); this.reg(r,y,n,1,()=>this.press(k)); r -= 2; }); }
   }
   status(){
     this.fill(0,39,COLS,1,'panel'); const O = this.all().filter(f=>!this.state.applied[f.id]&&!this.state.ignored[f.id]); let x = 3; const it = (g,n,l)=>{ x += this.text(x,39,g+' ','accent','panel'); x += this.text(x,39,n,'fg','panel',true)+1; x += this.text(x,39,l,'dim','panel')+3; };
@@ -331,10 +332,10 @@ class Component extends DCLogic {
 
   // ---- modals
   drawModal(){
-    const st0 = this.state, m = st0.modal, W = {apply:92, retro:84, report:76, help:92, quit:44, jump:48, undo:92, prices:76}[m], Ht = {apply:24, retro:26, report:20, help:26, quit:8, jump:22, undo:24, prices:12}[m], x = Math.floor((COLS-W)/2), y = Math.floor((ROWS-Ht)/2)-1;
+    const st0 = this.state, m = st0.modal, W = {apply:92, retro:84, report:76, help:92, quit:44, palette:66, undo:92, prices:76}[m], Ht = {apply:24, retro:26, report:20, help:26, quit:8, palette:28, undo:24, prices:12}[m], x = Math.floor((COLS-W)/2), y = Math.floor((ROWS-Ht)/2)-1;
     const mix = hex=>{ const b = this.state.theme==='dark'?8:236; return '#'+[1,3,5].map(i=>Math.round(parseInt(hex.slice(i,i+2),16)*.45+b*.55).toString(16).padStart(2,'0')).join(''); };
     for(let j=0;j<ROWS;j++) if(j!==37) for(let i=0;i<COLS;i++){ const c = this.buf[j][i]; c.fg = mix(c.fg); c.bg = mix(c.bg); } this.click = this.click.filter(r=>r.y===37);
-    this.reg(0,0,COLS,37,()=>this.setState({modal:null})); this.fill(x,y,W,Ht,'panel'); this.reg(x,y,W,Ht,()=>{}); this.box(x,y,W,Ht,{apply:'Apply this fix?',retro:'Run an LLM retro?',report:'Export a report',help:'Keys',quit:'Quit?',jump:'Screens',undo:'Undo this fix?',prices:'Update the prices?'}[m],true);
+    this.reg(0,0,COLS,37,()=>this.setState({modal:null})); this.fill(x,y,W,Ht,'panel'); this.reg(x,y,W,Ht,()=>{}); this.box(x,y,W,Ht,{apply:'Apply this fix?',retro:'Run an LLM retro?',report:'Export a report',help:'Keys',quit:'Quit?',palette:'Command palette',undo:'Undo this fix?',prices:'Update the prices?'}[m],true);
     for(let j=y;j<y+Ht;j++) for(let i=x;i<x+W;i++) this.buf[j][i].bg = this.C('panel');
     const T = (yy,s,c,b)=>this.text(x+4,y+yy,s,c||'fg','panel',b); const btn = (bx,yy,l,p,k)=>{ const n = this.text(bx,y+yy,' '+l+' ',p?'bg':'fg',p?'accent':'panelAlt',p); this.reg(bx,y+yy,n,1,()=>this.press(k)); return bx+n+2; };
     if(m==='apply'){ const f = this.cur(); T(2,f.t,'fg',true); T(3,this.P().id==='global'?f.target:this.P().p+'/'+f.target,'dim'); f.d.forEach((l,i)=>this.dline(x+4,y+5+i,W-8,l)); let yy = 13; [['Writes',f.id==='skills'?'11 files':f.id==='sprawl'?'2 files (docs/release.md is new)':'1 file'],['Always-loaded cost',f.load===0?'none':(f.load>0?'+':'−')+Math.abs(f.load)+' tokens a session'],['Backup','kept in the aioptim data folder, u to undo'],['Git','nothing is committed']].forEach(([a,b])=>{ T(yy,a,'dim'); this.text(x+26,y+yy,b,'fg','panel'); yy++; }); T(18,'If the file changes before you confirm, this stops and shows a new diff.','dim'); const bx = btn(x+4,21,'enter apply',true,'Enter'); btn(btn(bx,21,'c copy',false,'c'),21,'esc cancel',false,'Escape'); }
@@ -346,9 +347,28 @@ class Component extends DCLogic {
     if(m==='prices'){ T(2,'Your prices are dated 2026-12-20.'); this.wrap('This downloads one price file from https://models.dev/api.json. Nothing about you or your sessions is sent.',W-8).forEach((l,i)=>T(4+i,l,'dim')); btn(btn(x+4,9,'enter download',true,'Enter'),9,'esc cancel',false,'Escape'); }
     if(m==='retro'){ const run = this.state.run, R = ['Claude Code','Codex CLI','opencode'], busy = this.state.retro==='busy'; T(2,'Project','dim'); this.text(x+22,y+2,this.P().id==='global'?'global setup':this.P().id,'fg','panel',true); T(4,'Run with','dim'); let bx = x+22; R.forEach((r,i)=>{ const n = this.text(bx,y+4,' '+r+' ',i===run?'accent':'dim',i===run?'sel':'panel',i===run); this.reg(bx,y+4,n,1,()=>this.setState({run:i})); bx += n+1; }); T(6,'What is sent','dim'); ['6 findings and short excerpts from 11 sessions','CLAUDE.md and AGENTS.md','secrets already replaced'].forEach((l,i)=>this.text(x+22,y+6+i,l,'fg','panel')); T(10,'Estimated cost','dim'); this.text(x+22,y+10,'about 38k tokens in, 4k out','fg','panel',true); if(this.state.usd) this.text(x+22,y+11,'about $0.17 at API prices','dim','panel'); T(13,'What it adds','dim'); ['Lines that change nothing, and clearer rewrites','A check of the findings marked possible','Information the agent was missing'].forEach((l,i)=>this.text(x+22,y+13+i,l,'fg','panel')); let ry = 17; this.wrap('The excerpts go to '+R[run]+'\'s provider. It cannot change your files. Rewrites come back as diffs for you to confirm.',W-8).forEach(l=>T(ry++,l,'dim')); const limits = [null,'Codex can\'t turn off every tool. It runs in its read-only sandbox, without commands, MCP servers or web search, and an answer that used a tool is thrown away.','opencode may still start the plugins and MCP servers you configured, but the model can\'t use them. An answer that used a tool is thrown away.'][run]; if(limits) this.wrap(limits,W-8).forEach(l=>T(ry++,l,'warn')); if(busy) T(24,'▸ running in '+R[run]+'…','accent',true); else btn(btn(x+4,24,'enter run',true,'Enter'),24,'esc cancel',false,'Escape'); }
     if(m==='report'){ T(2,'For '+(this.P().id==='global'?'your global setup':this.P().id),'dim'); [['HTML','one file, opens in any browser'],['Markdown','for a pull request or a wiki'],['JSON','every finding, for scripts']].forEach(([a,b],i)=>{ const on = i===this.state.exp; if(on) this.fill(x+2,y+4+i*2,W-4,1,'sel'); const bg = on?'sel':'panel'; this.text(x+4,y+4+i*2,on?'●':'○',on?'accent':'dim',bg); this.text(x+7,y+4+i*2,a,'fg',bg,on); this.text(x+20,y+4+i*2,b,'dim',bg); this.reg(x+2,y+4+i*2,W-4,1,()=>this.setState({exp:i})); }); T(11,'Session titles and excerpts are left out unless you add --evidence.','dim'); T(13,'Same thing, headless','dim'); T(14,'aioptim report '+(this.P().id==='global'?'--global':this.P().p)+' --format '+['html','md','json'][this.state.exp],'accent'); btn(btn(x+4,17,'enter write',true,'Enter'),17,'esc cancel',false,'Escape'); }
-    if(m==='help'){ const c = [[['Move',''],['↑↓ j k','move'],['tab','projects or fixes'],['enter','open'],['esc','back'],['1–4','change view'],['n N','next, previous finding']],[['Act',''],['a','apply a fix, after its diff'],['c','copy a fix'],['i','ignore a finding'],['u','undo an applied fix'],['r','LLM retro for this project'],['x','export a report']],[['Look',''],['f','filter by kind'],['o','sort'],['$','show or hide dollars'],['t A','theme, accent'],['S s','sources, settings'],['` q','all screens, quit']]]; c.slice(0,2).forEach((g,k)=>g.forEach(([a,b],i)=>{ const xx = x+4+k*43; this.text(xx,y+2+i+(i?1:0),a,i?'accent':'fg','panel',true); this.text(xx+9,y+2+i+(i?1:0),b,'dim','panel'); })); c[2].forEach(([a,b],i)=>{ this.text(x+4,y+12+i+(i?1:0),a,i?'accent':'fg','panel',true); this.text(x+13,y+12+i+(i?1:0),b,'dim','panel'); }); this.text(x+47,y+12,'Same thing, headless','fg','panel',true); ['aioptim findings --project .','aioptim findings --json --since 90d','aioptim fix <finding>','aioptim retro . --with codex','aioptim prices update'].forEach((l,i)=>this.text(x+47,y+14+i,l,'accent','panel')); T(22,'Every row, tab and button can be clicked too.','dim'); }
+    if(m==='help'){ const c = [[['Move',''],['↑↓ j k','move'],['tab','projects or fixes'],['enter','open'],['esc','back'],['1–4','change view'],['n N','next, previous finding']],[['Act',''],['a','apply a fix, after its diff'],['c','copy a fix'],['i','ignore a finding'],['u','undo an applied fix'],['r','LLM retro for this project'],['x','export a report']],[['Look',''],['f','filter by kind'],['o','sort'],['$','show or hide dollars'],['t A','theme, accent'],['S s','sources, settings'],[': q','commands, quit']]]; c.slice(0,2).forEach((g,k)=>g.forEach(([a,b],i)=>{ const xx = x+4+k*43; this.text(xx,y+2+i+(i?1:0),a,i?'accent':'fg','panel',true); this.text(xx+9,y+2+i+(i?1:0),b,'dim','panel'); })); c[2].forEach(([a,b],i)=>{ this.text(x+4,y+12+i+(i?1:0),a,i?'accent':'fg','panel',true); this.text(x+13,y+12+i+(i?1:0),b,'dim','panel'); }); this.text(x+47,y+12,'Same thing, headless','fg','panel',true); ['aioptim findings --project .','aioptim findings --json --since 90d','aioptim fix <finding>','aioptim retro . --with codex','aioptim prices update'].forEach((l,i)=>this.text(x+47,y+14+i,l,'accent','panel')); T(22,'Every row, tab and button can be clicked too.','dim'); }
     if(m==='quit'){ T(2,'Leave AI Optimizer?'); btn(btn(x+4,5,'q quit',true,'q'),5,'esc stay',false,'Escape'); }
-    if(m==='jump') SCREENS.forEach(([id,l],i)=>{ const on = i===(this.state.ji||0); if(on) this.fill(x+2,y+3+i,W-4,1,'sel'); this.text(x+4,y+3+i,l,on?'selFg':'fg',on?'sel':'panel',on); this.reg(x+2,y+3+i,W-4,1,()=>this.jump(id)); });
+    if(m==='palette'){ const L = this.commands(), q = st0.palQuery||'', vis = Ht-6, sel = Math.min(st0.palSel||0,Math.max(0,L.length-1)), start = Math.max(0,sel-vis+1);
+      this.text(x+3,y+2,'›','accent','panel',true); this.text(x+5,y+2,q||'type to filter…',q?'fg':'faint','panel',!!q); if(q) this.put(x+5+Array.from(q).length,y+2,' ','fg','accent');
+      this.rt(x+W-4,y+2,L.length+(L.length===1?' command':' commands'),'faint','panel'); for(let i=x+2;i<x+W-2;i++) this.put(i,y+3,'─','border','panel');
+      if(!L.length) this.text(x+3,y+4,'no command matches','dim','panel');
+      L.slice(start,start+vis).forEach((c,k)=>{ const yy = y+4+k, on = start+k===sel, bg = on?'sel':'panel', demo = c.hint==='demo'; this.selRow(x+1,yy,W-2,on); this.text(x+3,yy,c.label,on?'selFg':demo?'dim':'fg',bg,on); if(c.hint) this.rt(x+W-4,yy,c.hint,demo?'faint':'accent',bg,!demo); this.reg(x+1,yy,W-2,1,()=>c.run()); });
+      if(start>0) this.put(x+W-2,y+4,'▲','faint','panel'); if(start+vis<L.length) this.put(x+W-2,y+Ht-3,'▼','faint','panel'); }
+  }
+
+  // ---- command palette: what works in the view under it, each command with its own key
+  commands(){
+    const st = this.state, v = st.view, key = (label,hint,k)=>({label, hint, run:()=>this.setState({modal:null},()=>this.press(k||hint))}), L = [];
+    L.push(key('Go to Fixes','1'),key('Go to Spend','2'),key('Go to Sessions','3'),key('Go to Before and after','4'),key('Open Sources','S'),key('Open Settings','s'));
+    if(v==='fixes'||v==='finding'){ const f = this.cur();
+      if(f){ if(v==='fixes') L.push({label:'Open the selected finding', hint:'enter', run:()=>this.setState({modal:null, view:'finding'})});
+        L.push(st.applied[f.id]?key('Undo the selected fix','u'):key(f.kind==='habit'?'Mark the selected fix as done':'Apply the selected fix','a'),key('Copy the selected fix','c'),key('Ignore the selected finding','i')); }
+      if(v==='finding') L.push(key('Next finding','n'),key('Previous finding','N')); else L.push(key('Filter by the next kind','f'),key('Change the sort order','o')); }
+    if(v==='proof') L.push(key('Undo the selected fix','u'));
+    L.push(key('Run an LLM retro','r'),key('Export a report','x'),{label:'Update the prices', hint:'', run:()=>this.setState({view:'settings', seti:4, modal:'prices'})},key('Show or hide dollars','$'),key('Switch theme (dark / light)','t'),key('Change the accent','A'),key('Help','?'),key('Quit','q'));
+    PREVIEWS.forEach(([id,l])=>L.push({label:'Preview: '+l, hint:'demo', run:()=>this.jump(id)}));
+    const q = (st.palQuery||'').trim().toLowerCase(); return q?L.filter(c=>c.label.toLowerCase().includes(q)):L;
   }
 
   // ---- input
@@ -366,11 +386,12 @@ class Component extends DCLogic {
       if(m==='undo'&&k==='Enter'){ const f = v==='proof'?null:this.cur(), a = Object.assign({},st.applied); if(f) delete a[f.id]; this.setState({applied:a, modal:null}); return this.toast('undone'); }
       if(m==='retro'&&st.retro!=='busy'){ if(lf||rg) return this.setState({run:(st.run+(rg?1:2))%3}); if(k==='Enter'){ this.setState({retro:'busy'}); clearTimeout(this._run); this._run = setTimeout(()=>{ this.setState({retro:'done', modal:null, pi:0, view:'fixes', pane:'fixes', cat:'all'}); this.toast('retro done · 1 new finding, 1 confirmed','info'); },1600); return; } }
       if(m==='report'){ if(dn||up) return this.setState({exp:mv(st.exp,3)}); if(k==='Enter'){ this.setState({modal:null}); return this.toast('wrote aioptim-'+this.P().id+'.'+['html','md','json'][st.exp]); } }
-      if(m==='jump'){ if(dn||up) return this.setState({ji:mv(st.ji||0,SCREENS.length)}); if(k==='Enter') return this.jump(SCREENS[st.ji||0][0]); }
+      if(m==='palette'){ const L = this.commands(), q = st.palQuery||'', i = Math.min(st.palSel||0,Math.max(0,L.length-1)); if(k==='ArrowDown') return this.setState({palSel:Math.max(0,Math.min(L.length-1,i+1))}); if(k==='ArrowUp') return this.setState({palSel:Math.max(0,i-1)}); if(k==='Enter') return L[i]&&L[i].run();
+        if(k==='Backspace') return this.setState({palQuery:Array.from(q).slice(0,-1).join(''), palSel:0}); if((k===':'||k==='`')&&!q) return this.setState({modal:null}); if(Array.from(k).length===1) return this.setState({palQuery:q+k, palSel:0}); return; }
       if(m==='quit'&&k==='q') return this.setState({exited:true, modal:null}); if(m==='help'&&k==='?') return this.setState({modal:null}); return; }
-    if(k==='`'){ ok(); return this.setState({modal:'jump'}); }
     if(v==='small'){ if(k==='Escape'){ ok(); this.setState({view:'fixes'}); } return; }
     if(v==='splash'){ if(k==='Escape'){ ok(); this.setState({view:'fixes'}); } return; }
+    if(k===':'||k==='`'){ ok(); return this.setState({modal:'palette', palQuery:'', palSel:0}); }
     const views = {1:'fixes',2:'spend',3:'sessions',4:'proof'}; if(views[k]){ ok(); return this.go(views[k]); }
     const g = {t:()=>this.setState({theme:st.theme==='dark'?'light':'dark'}), A:()=>this.setState({accent:ACC_ORDER[(ACC_ORDER.indexOf(st.accent)+1)%3]}), '?':()=>this.setState({modal:'help'}), q:()=>this.setState({modal:'quit'}), S:()=>this.setState({view:'sources'}), s:()=>this.setState({view:'settings'}), $:()=>this.setState({usd:!st.usd}), x:()=>this.setState({modal:'report'}), r:()=>st.retro==='done'?this.toast('this retro is up to date','info'):this.setState({modal:'retro'})}[k]; if(g){ ok(); return g(); }
     if(k==='Escape'){ ok(); if(v==='fixes') return; return this.setState({view:v==='finding'?'fixes':st.prev}); }
