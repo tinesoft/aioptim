@@ -14,7 +14,7 @@
 
 Find what to change in your projects to spend fewer tokens and less time on AI coding, from the
 sessions already on your machine (Claude Code, Codex CLI, Cursor, Copilot, opencode, Aider, Kiro, Zed
-and 10 more).
+and 10 more). Only Claude Code has been [checked on real sessions](#supported-harnesses) so far.
 
 ```sh
 npx @aioptim/cli
