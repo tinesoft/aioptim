@@ -64,7 +64,8 @@ pub fn run(
         .tempdir()
         .map_err(|e| format!("no temporary folder: {e}"))?;
     let mut command = Command::new(&program);
-    command.current_dir(folder.path());
+    // opencode takes its folder from `PWD`, which would still name the user's project.
+    command.current_dir(folder.path()).env("PWD", folder.path());
     let input = match harness {
         HarnessId::Cla => {
             claude(&mut command, request, model);
@@ -198,7 +199,12 @@ fn opencode(
     let mut ask = Command::new(program);
     ask.arg("--version").current_dir(folder);
     let version = finish(ask, String::new(), cancel).map_err(|e| format!("opencode: {e}"))?;
-    let version = version.output.trim().trim_start_matches('v').to_owned();
+    // Version 1 prints `1.19.6`, version 2 `opencode v2.6.7`.
+    let version = version.output.split_whitespace().last();
+    let version = version
+        .unwrap_or_default()
+        .trim_start_matches('v')
+        .to_owned();
     let config = match version.split('.').next() {
         Some("1") => json!({
             "permission": {"*": "deny"},

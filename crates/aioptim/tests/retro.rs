@@ -82,7 +82,8 @@ fn harness(home: &Path, name: &str, version: &str, output: &str, code: u8) {
     let script = format!(
         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '{version}'; exit; fi\n\
              printf '%s\\n' \"$@\" > {at}/args\npwd > {at}/pwd\nls -A > {at}/files\n\
-             cat opencode.json > {at}/config 2>/dev/null\nenv > {at}/env\ncat > {at}/stdin\n\
+             cat opencode.json > {at}/config 2>/dev/null\nenv > {at}/env\n\
+             cat /proc/$$/environ > {at}/environ 2>/dev/null\ncat > {at}/stdin\n\
              cat {at}/output\necho 'it went wrong' >&2\nexit {code}\n"
     );
     let path = home.join("bin").join(name);
@@ -236,8 +237,14 @@ fn opencode_gets_an_agent_that_may_do_nothing() {
         .seen("args")
         .starts_with("--pure\nrun\n--agent\naioptim-retro\n"));
     assert!(f.seen("env").contains("OPENCODE_CONFIG_CONTENT={"));
+    // opencode takes its folder from `PWD`. `env` can't show it, as a shell corrects its own.
+    if cfg!(target_os = "linux") {
+        let environ = f.seen("environ");
+        let pwd = environ.split('\0').find_map(|v| v.strip_prefix("PWD="));
+        assert_eq!(pwd, Some(f.seen("pwd").trim()));
+    }
 
-    f.harness("opencode", "2.6.7", &opencode(&answer()), 0);
+    f.harness("opencode", "opencode v2.6.7", &opencode(&answer()), 0);
     let (ok, shown) = f.retro(Some(HarnessId::Opc), "y\n");
     assert!(
         ok && shown.contains("the plugins and MCP servers you configured"),
@@ -251,7 +258,7 @@ fn opencode_gets_an_agent_that_may_do_nothing() {
         .starts_with("run\n--standalone\n--archived\n"));
 
     fs::remove_file(f.m.home.path().join("args")).unwrap();
-    f.harness("opencode", "3.0.0", &opencode(&answer()), 0);
+    f.harness("opencode", "opencode v3.0.0", &opencode(&answer()), 0);
     let (ok, shown) = f.retro(Some(HarnessId::Opc), "y\n");
     assert!(!ok && shown.contains("only versions 1 and 2"), "{shown}");
     assert_eq!(f.seen("args"), "");
