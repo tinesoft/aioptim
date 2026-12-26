@@ -355,16 +355,18 @@ sign-in and at your cost. It first shows what is sent (at most about 40k tokens)
 
 The harness runs in an empty folder with its tools turned off, as far as it can do that:
 
-| Runs with   | Its tools                                | Good to know                                                                                   |
-| ----------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Claude Code | All off                                  | Hooks that your organization manages still run                                                 |
-| Codex CLI   | Read-only: it can't turn all of them off | Refuses when your `config.toml` sets another provider                                          |
-| opencode    | All denied                               | Its plugins and MCP servers may still start, and it records the session. Versions 1 and 2 only |
+| Runs with   | Its tools                                | Good to know                                                                                                               |
+| ----------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | All off                                  | Hooks that your organization manages still run                                                                             |
+| Codex CLI   | Read-only: it can't turn all of them off | Refuses when your `config.toml` sets another provider                                                                      |
+| opencode    | All denied                               | Not checked yet: see below. Its plugins and MCP servers may still start, and it records the session. Versions 1 and 2 only |
 
 An answer from Codex CLI or opencode that used a tool is thrown away. Whatever a retro proposes is a
-diff that you confirm, and its fixes aren't measured before and after. **A retro has only been
-run for real with Claude Code**: for Codex CLI and opencode, the flags come from their documentation,
-and the tests use a fake harness.
+diff that you confirm, and its fixes aren't measured before and after.
+
+**A retro has been run for real with Claude Code and Codex CLI, not yet with opencode.** opencode's free
+models refuse one with "Free usage limit reached", even when they answer your normal sessions. It needs
+a provider connected with `opencode auth`, which is not checked yet. Until then, use one of the other two.
 
 ### Configuration and data
 

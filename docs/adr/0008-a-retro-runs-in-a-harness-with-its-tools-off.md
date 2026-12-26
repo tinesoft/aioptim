@@ -8,8 +8,8 @@ documents. The core prepares what is sent and checks the answer; only the binary
 ## How each harness is started
 
 Checked in December 2026 against the documentation, and for Codex and opencode against the source of
-the version named. Retros have run for real with Claude Code only, and the
-tests use a fake harness: see ticket 06.
+the version named. Retros have run for real with Claude Code and Codex CLI. With opencode none has
+given an answer yet, as its free models refuse a retro. The tests use a fake harness: see ticket 06.
 
 - **Claude Code** (2.1.358) turns every tool off. `--tools ""` removes the built-in ones.
   `--safe-mode` leaves out hooks, plugins, MCP servers and agent files, and keeps the sign-in.
@@ -28,7 +28,8 @@ tests use a fake harness: see ticket 06.
 - **opencode** (1.19.6 and 2.6.7) has no flag for it. aioptim writes a config with an agent of its own
   that is denied everything, which wins over a tool the user allowed. The two major versions spell it
   differently, and any other is refused. Plugins and MCP servers may still start, and the dialog says
-  so. opencode records the session. Sources: [commands](https://opencode.ai/docs/cli/commands/),
+  so. opencode records the session, in the folder that `PWD` names, so aioptim sets it. Sources:
+  [commands](https://opencode.ai/docs/cli/commands/),
   [permissions](https://opencode.ai/docs/permissions/), [agents](https://opencode.ai/docs/agents/).
 
 An answer from Codex or opencode that comes with a tool call is thrown away.

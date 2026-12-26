@@ -50,5 +50,7 @@ Later releases: `pnpm release:promote`.
 - The binary carries the licences of the crates in it, in `THIRD_PARTY_NOTICES.md`. CI fails when a new crate
   is not listed.
 - The screenshots show version 0.1.0, the one they were drawn with.
-- Tickets 06, 07 and 09 to 24 still wait for a check on real sessions, and ticket 25 for a decision. The
-  README says so for the harnesses and the retro.
+- Tickets 06 (the retro with opencode), 07 and 09 to 24 still wait for a check on real sessions. They don't
+  hold up 1.0.0: the README says what is not checked.
+- On 2026-12-26 both secrets were set, Actions could create pull requests, the npm organization existed and
+  `main` had been created: steps 1 to 3 are done. Step 6 is next, once `main` is at `develop`.

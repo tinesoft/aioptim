@@ -9,7 +9,7 @@ See the [spec](../spec.md).
 **Status:** ready-for-human
 
 - [x] One ticket per harness, split from this one
-- [ ] Each checked on a real session before it ships
+- [ ] Each checked on a real session. 1.0.0 ships without it, and the README says which are not checked
 
 ## Tickets
 
