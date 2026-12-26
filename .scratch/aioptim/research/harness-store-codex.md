@@ -340,7 +340,8 @@ How to get them:
 
 ## What aioptim's rules need
 
-Added 2026-12-24 for ticket 02, from the source at `f70b6e7`. **Not checked on a real session.**
+Added 2026-12-24 for ticket 02, from the source at `f70b6e7`. Checked on real sessions on
+2026-12-26 (see ticket 02): tokens, cache, errors and times all matched.
 
 - **Tokens, newer versions.** A `token_usage_record` line per response: `response_id`, `model`,
   `usage`. It is written when the response ends, before the tool outputs.

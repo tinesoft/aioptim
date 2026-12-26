@@ -50,5 +50,5 @@ Later releases: `pnpm release:promote`.
 - The binary carries the licences of the crates in it, in `THIRD_PARTY_NOTICES.md`. CI fails when a new crate
   is not listed.
 - The screenshots show version 0.1.0, the one they were drawn with.
-- Tickets 02, 06, 07 and 09 to 24 still wait for a check on real sessions, and ticket 25 for a decision. The
+- Tickets 06, 07 and 09 to 24 still wait for a check on real sessions, and ticket 25 for a decision. The
   README says so for the harnesses and the retro.

@@ -282,8 +282,9 @@ opencode is not installed here, so no real sample was captured. Plan:
 
 ## What aioptim's rules need
 
-Added 2026-12-24 for ticket 02, from the source at `09ff3e1` (v2) and `v1.19.6`. **Not checked on a
-real session.**
+Added 2026-12-24 for ticket 02, from the source at `09ff3e1` (v2) and `v1.19.6`. Checked on real
+sessions on 2026-12-26 (see ticket 02): tokens, cache, errors, times and line ranges all matched;
+v2 refusals and pruning were not present in those sessions.
 
 - **Tokens.** On each assistant message: `tokens{input, output, reasoning, cache{read, write}}`.
   Nothing overlaps: `input` leaves out the cache, and `output` leaves out the reasoning, which is

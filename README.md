@@ -14,7 +14,7 @@
 
 Find what to change in your projects to spend fewer tokens and less time on AI coding, from the
 sessions already on your machine (Claude Code, Codex CLI, Cursor, Copilot, opencode, Aider, Kiro, Zed
-and 10 more). Only Claude Code has been [checked on real sessions](#supported-harnesses) so far.
+and 10 more). Claude Code, Codex CLI and opencode have been [checked on real sessions](#supported-harnesses).
 
 ```sh
 npx @aioptim/cli
@@ -144,8 +144,8 @@ What a harness records decides what aioptim can find:
 | Harness         | Code  | Finds     | Checked          | Limits                                                                                           |
 | --------------- | ----- | --------- | ---------------- | ------------------------------------------------------------------------------------------------ |
 | Claude Code     | `cla` | full      | on real sessions |                                                                                                  |
-| Codex CLI       | `cdx` | full      | not yet          | Not recorded: which add-ons a session loaded                                                     |
-| opencode        | `opc` | full      | not yet          | Doesn't mark which tools come from an MCP server                                                 |
+| Codex CLI       | `cdx` | full      | on real sessions | Not recorded: which add-ons a session loaded                                                     |
+| opencode        | `opc` | full      | on real sessions | Doesn't mark which tools come from an MCP server                                                 |
 | Kilo Code       | `kil` | tokens    | not yet          |                                                                                                  |
 | Qwen Code       | `qwn` | tokens    | not yet          |                                                                                                  |
 | goose           | `gse` | tokens    | not yet          |                                                                                                  |
