@@ -201,6 +201,16 @@ fn a_cache_lost_after_a_limit_or_a_compaction_is_no_break() {
         },
         |m, store| assert!(m.findings(RuleId::CacheBreak).is_empty(), "{store:?}"),
     );
+    // As opencode 2.6.7 records it for a free model.
+    everywhere(
+        |c| {
+            c.call(big);
+            c.failed(json!({"type": "provider.free-limit", "status": 429,
+                "message": "Free usage limit reached."}));
+            c.call(lost);
+        },
+        |m, store| assert!(m.findings(RuleId::CacheBreak).is_empty(), "{store:?}"),
+    );
 }
 
 #[test]

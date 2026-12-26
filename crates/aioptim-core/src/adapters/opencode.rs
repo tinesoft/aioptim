@@ -709,7 +709,7 @@ fn is_refusal(error: Option<&Value>, message: Option<&str>) -> bool {
 fn is_limit(error: &Value) -> bool {
     matches!(
         str_at(error, "type"),
-        Some("provider.quota" | "provider.rate-limit")
+        Some("provider.quota" | "provider.rate-limit" | "provider.free-limit")
     ) || error.pointer("/data/statusCode").and_then(Value::as_u64) == Some(429)
 }
 
