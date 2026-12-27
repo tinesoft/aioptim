@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "packageManager": "pnpm@10.34.5",
-  "description": "Find what to change in your projects to spend fewer tokens and less time on AI coding",
+  "description": "🚀 Make your AI coding agents faster ⚡ and cheaper 💰. aioptim finds wasted tokens 🔥, slow work ⏳ and detours 🧭 in your past sessions, then helps you fix them 🛠️. Supports multiple harnesses 🧩",
   "author": {
     "name": "Tine Kondo",
     "email": "kondotine@gmail.com"
