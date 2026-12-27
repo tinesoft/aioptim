@@ -31,9 +31,9 @@ fn projects(c: &mut Canvas, app: &App, b: Rect) {
     let all = app.projects();
     let names = app.names();
     // Two lines are left for the heading of the global setup.
-    let room = ((b.h - 5) / 3).max(1) as usize;
+    let room = ((b.h - 6) / 3).max(1) as usize;
     let top = scrolled(&app.top.projects, app.project, room, all.len());
-    let mut y = b.y + 3;
+    let mut y = b.y + 4;
     for (i, project) in all.iter().enumerate().skip(top).take(room) {
         let (on, global) = (i == app.project, app.is_global(i));
         if global {
@@ -128,14 +128,14 @@ fn fixes(c: &mut Canvas, app: &App, b: Rect) {
                 format!("No {name} findings here. Press f for the next filter.")
             }
         };
-        c.text(b.x + 3, b.y + 4, &clip(&text, b.w - 6), p.dim, None, false);
+        c.text(b.x + 3, b.y + 5, &clip(&text, b.w - 6), p.dim, None, false);
         return;
     }
-    let room = ((b.h - 4) / 2).max(1) as usize;
+    let room = ((b.h - 5) / 2).max(1) as usize;
     let selected = app.selected_fix_at();
     let top = scrolled(&app.top.fixes, selected, room, list.len());
     for (i, f) in list.iter().enumerate().skip(top).take(room) {
-        let y = b.y + 3 + (i - top) as i32 * 2;
+        let y = b.y + 4 + (i - top) as i32 * 2;
         let (on, open) = (i == selected, f.is_open());
         if on {
             c.selected(Rect::new(b.x + 1, y, b.w - 2, 2), active);

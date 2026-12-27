@@ -248,18 +248,18 @@ class Component extends DCLogic {
     const st = this.state; this.strip(); const y = 6, LW = 42, RX = 46, RW = COLS-3-RX, L = this.list(), P = this.P();
     // projects
     this.box(3,y,LW,30,'Projects',st.pane==='projects'); this.text(6,y+1,'project','faint'); this.rt(3+LW-17,y+1,'fixes','faint'); this.rt(3+LW-4,y+1,'could save','faint');
-    PR.forEach((p,i)=>{ const yy = y+3+i*3+(i===6?2:0), on = i===st.pi, bg = on?'sel':'bg', O = this.open(p.id), k = this.sum(O,'tok'); if(i===6) this.text(6,yy-1,'Applies to every project','faint');
+    PR.forEach((p,i)=>{ const yy = y+4+i*3+(i===6?2:0), on = i===st.pi, bg = on?'sel':'bg', O = this.open(p.id), k = this.sum(O,'tok'); if(i===6) this.text(6,yy-1,'Applies to every project','faint');
       if(on){ this.fill(4,yy,LW-2,2,'sel'); this.put(4,yy,'▌',st.pane==='projects'?'accent':'faint','sel'); this.put(4,yy+1,'▌',st.pane==='projects'?'accent':'faint','sel'); }
       this.text(6,yy,p.id==='global'?'Global setup':p.id,on?'selFg':'fg',bg,on); this.rt(3+LW-17,yy,String(O.length),'dim',bg); this.rt(3+LW-4,yy,p.tok==null?'no tokens':Math.round(k/p.tok*100)+'%',p.tok==null?'faint':'fg',bg,p.tok!=null);
       let cx = 6; p.hs.forEach(h=>{ cx += this.chip(cx,yy+1,h)+1; }); this.text(cx,yy+1,p.sess+' sessions','dim',bg);
       this.reg(4,yy,LW-2,2,()=>this.setState({pi:i,fi:0,pane:'projects'})); });
     // fixes
-    this.box(RX,y,RW,19,'Fixes for '+(P.id==='global'?'your global setup':P.id),st.pane==='fixes');
+    const FH = 19, BH = 30-FH; this.box(RX,y,RW,FH,'Fixes for '+(P.id==='global'?'your global setup':P.id),st.pane==='fixes');
     let cx = RX+3; CATS.forEach(c=>{ const on = st.cat===c, l = c==='all'?'all':CAT[c][0]+' '+CAT[c][1]; const n = this.text(cx,y+1,' '+l+' ',on?'accent':'dim',on?'sel':null,on); this.reg(cx,y+1,n,1,()=>this.setState({cat:c,fi:0})); cx += n+1; });
     this.rt(COLS-7,y+1,'sorted by '+st.sort,'dim'); this.reg(COLS-24,y+1,18,1,()=>this.press('o'));
     const c3 = COLS-7, c2 = c3-9, c1 = c2-9; this.fill(RX+1,y+2,RW-2,1,'panelAlt'); this.text(RX+3,y+2,'impact','dim','panelAlt'); this.text(RX+11,y+2,'what to change','dim','panelAlt'); this.rt(c1,y+2,'sessions','dim','panelAlt'); this.rt(c2,y+2,'tokens','dim','panelAlt'); this.rt(c3,y+2,'time','dim','panelAlt');
-    if(!L.length) this.text(RX+3,y+4,st.cat==='all'?'Nothing left to fix here.':'No '+CAT[st.cat][1]+' findings here. Press f for the next filter.','dim');
-    L.forEach((f,i)=>{ const yy = y+3+i*2, on = i===Math.min(st.fi,L.length-1), bg = on?'sel':'bg', im = this.imp(f), s = this.share(f), ap = st.applied[f.id];
+    if(!L.length) this.text(RX+3,y+5,st.cat==='all'?'Nothing left to fix here.':'No '+CAT[st.cat][1]+' findings here. Press f for the next filter.','dim');
+    L.forEach((f,i)=>{ const yy = y+4+i*2, on = i===Math.min(st.fi,L.length-1), bg = on?'sel':'bg', im = this.imp(f), s = this.share(f), ap = st.applied[f.id];
       if(on){ this.fill(RX+1,yy,RW-2,2,'sel'); [0,1].forEach(j=>this.put(RX+1,yy+j,'▌',st.pane==='fixes'?'accent':'faint','sel')); }
       this.text(RX+3,yy,ap?'✓ done':(im.l==='high'?'▲ ':im.l==='med'?'■ ':im.l==='low'?'▪ ':'· ')+im.l,ap?'good':im.c,bg,!ap&&im.l==='high');
       this.text(RX+11,yy,this.clip(f.t,c1-5-RX-11),ap?'dim':on?'selFg':'fg',bg,on);
@@ -267,9 +267,9 @@ class Component extends DCLogic {
       this.rt(c1,yy,String(f.n),'dim',bg); const none = f.retro&&f.tok==null; this.rt(c2,yy,none?'':s.k==null?'—':f.tok?'−'+(s.k*100).toFixed(1)+'%':'·','fg',bg); this.rt(c3,yy,none?'':f.min==null?'—':f.min?'−'+this.tm(f.min):'·','fg',bg);
       this.reg(RX+1,yy,RW-2,2,()=> on&&st.pane==='fixes'?this.setState({view:'finding'}):this.setState({fi:i,pane:'fixes'})); });
     // preview
-    const f = this.cur(), py = y+19; this.box(RX,py,RW,11,f?'Why, and the fix':'Why, and the fix'); if(!f) return; let yy = py+1; this.wrap(f.why,RW-6).forEach(l=>this.text(RX+3,yy++,l,'fg')); yy++;
-    if(f.d.length) f.d.slice(0,5).forEach(l=>{ if(yy<py+9) this.dline(RX+3,yy++,RW-6,l); }); else this.wrap(f.how,RW-6).forEach(l=>this.text(RX+3,yy++,l,'dim'));
-    this.text(RX+3,py+9,'enter','accent',null,true); this.text(RX+9,py+9,'shows the sessions behind it and how the saving is worked out','dim'); this.reg(RX+1,py+1,RW-2,9,()=>this.setState({view:'finding'}));
+    const f = this.cur(), py = y+FH; this.box(RX,py,RW,BH,f?'Why, and the fix':'Why, and the fix'); if(!f) return; let yy = py+1; this.wrap(f.why,RW-6).forEach(l=>this.text(RX+3,yy++,l,'fg')); yy++;
+    if(f.d.length) f.d.slice(0,5).forEach(l=>{ if(yy<py+BH-2) this.dline(RX+3,yy++,RW-6,l); }); else this.wrap(f.how,RW-6).forEach(l=>this.text(RX+3,yy++,l,'dim'));
+    this.text(RX+3,py+BH-2,'enter','accent',null,true); this.text(RX+9,py+BH-2,'shows the sessions behind it and how the saving is worked out','dim'); this.reg(RX+1,py+1,RW-2,BH-2,()=>this.setState({view:'finding'}));
   }
   dline(x,y,w,l){ const [s,t] = l, bg = s==='+'?'addBg':s==='-'?'delBg':null, fg = s==='+'?'good':s==='-'?'bad':'dim'; if(bg) this.fill(x,y,w,1,bg); this.text(x+1,y,s==='-'?'−':s,fg,bg,true); this.text(x+3,y,this.clip(t.replace(/\t/g,'  '),w-4),s===' '?'dim':'fg',bg); }
   vFinding(){
