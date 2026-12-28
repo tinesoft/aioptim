@@ -1,0 +1,70 @@
+# 1.0.0 (2026-12-28)
+
+### 🚀 Features
+
+- **adapters:** read opencode databases from a snapshot copy ([1bbafe9](https://github.com/tinesoft/aioptim/commit/1bbafe9))
+- **adapters:** read Codex CLI rollouts ([ecbb703](https://github.com/tinesoft/aioptim/commit/ecbb703))
+- **adapters:** read Kilo Code databases and tasks ([ab19ade](https://github.com/tinesoft/aioptim/commit/ab19ade))
+- **adapters:** read Cline sessions and tasks ([f785eea](https://github.com/tinesoft/aioptim/commit/f785eea))
+- **adapters:** read goose sessions ([d1cbdbc](https://github.com/tinesoft/aioptim/commit/d1cbdbc))
+- **adapters:** read Zed threads ([6f931f2](https://github.com/tinesoft/aioptim/commit/6f931f2))
+- **adapters:** read Qwen Code sessions ([b1c3a01](https://github.com/tinesoft/aioptim/commit/b1c3a01))
+- **adapters:** read Factory Droid sessions ([2650022](https://github.com/tinesoft/aioptim/commit/2650022))
+- **adapters:** read Continue sessions ([065f0d1](https://github.com/tinesoft/aioptim/commit/065f0d1))
+- **adapters:** read Vibe sessions ([534c5dc](https://github.com/tinesoft/aioptim/commit/534c5dc))
+- **adapters:** read what the later rules need from four harnesses ([015a90c](https://github.com/tinesoft/aioptim/commit/015a90c))
+- **adapters:** read Cursor chats ([3904b33](https://github.com/tinesoft/aioptim/commit/3904b33))
+- **adapters:** read Copilot sessions in VS Code ([a2b0a47](https://github.com/tinesoft/aioptim/commit/a2b0a47))
+- **adapters:** read Copilot CLI sessions ([9ad3587](https://github.com/tinesoft/aioptim/commit/9ad3587))
+- **adapters:** read Antigravity conversations ([b620ec2](https://github.com/tinesoft/aioptim/commit/b620ec2))
+- **adapters:** read Kiro sessions ([b759421](https://github.com/tinesoft/aioptim/commit/b759421))
+- **adapters:** read Grok Build sessions ([ad19249](https://github.com/tinesoft/aioptim/commit/ad19249))
+- **adapters:** read the chat history of Aider ([64a6eab](https://github.com/tinesoft/aioptim/commit/64a6eab))
+- **adapters:** read Devin sessions ([1d3e6df](https://github.com/tinesoft/aioptim/commit/1d3e6df))
+- **cli:** add fix and undo, which ask before they write ([b13dd78](https://github.com/tinesoft/aioptim/commit/b13dd78))
+- **cli:** open a terminal UI on what to change ([d71446b](https://github.com/tinesoft/aioptim/commit/d71446b))
+- **cli:** add retro and report ([f664b41](https://github.com/tinesoft/aioptim/commit/f664b41))
+- **cli:** say what Grok Build and Kiro record ([17faebb](https://github.com/tinesoft/aioptim/commit/17faebb))
+- **cli:** replace the list of screens with a command palette ([7aac8e8](https://github.com/tinesoft/aioptim/commit/7aac8e8))
+- **cli:** leave a blank row under the headers of the Fixes screen ([2588a4c](https://github.com/tinesoft/aioptim/commit/2588a4c))
+- **core:** read add-ons, edits, waits and the user's words from a session ([7091242](https://github.com/tinesoft/aioptim/commit/7091242))
+- **core:** count tokens a harness records for a whole session ([ea7cda4](https://github.com/tinesoft/aioptim/commit/ea7cda4))
+- **core:** preview, apply and undo a fix, and measure it ([c20910c](https://github.com/tinesoft/aioptim/commit/c20910c))
+- **core:** write checks for known setups, and offer a check after a failed line ([82c555a](https://github.com/tinesoft/aioptim/commit/82c555a))
+- **core:** report spend, the costliest sessions and the settings to save ([8db03f9](https://github.com/tinesoft/aioptim/commit/8db03f9))
+- **rules:** add the rules on tokens, wandering, setup and corrections ([7aafc37](https://github.com/tinesoft/aioptim/commit/7aafc37))
+
+### 🩹 Fixes
+
+- **adapters:** read real Claude Code sessions correctly ([818e234](https://github.com/tinesoft/aioptim/commit/818e234))
+- **adapters:** clone a large database, or skip it when the disk can't ([0a7385b](https://github.com/tinesoft/aioptim/commit/0a7385b))
+- **adapters:** count opencode's free limit as a usage limit ([6a29931](https://github.com/tinesoft/aioptim/commit/6a29931))
+- **cli:** show a diff whole before it is written, and an unknown saving as unknown ([b239e5d](https://github.com/tinesoft/aioptim/commit/b239e5d))
+- **cli:** give up an undo after 5 diffs, as a fix does ([92bf7e4](https://github.com/tinesoft/aioptim/commit/92bf7e4))
+- **cli:** call a harness a harness ([977f222](https://github.com/tinesoft/aioptim/commit/977f222))
+- **cli:** show no saving for what a retro found ([1292513](https://github.com/tinesoft/aioptim/commit/1292513))
+- **cli:** run the command that was picked, and list only those that can run ([84e3f33](https://github.com/tinesoft/aioptim/commit/84e3f33))
+- **cli:** run a retro with opencode 2, in its empty folder ([50a99b4](https://github.com/tinesoft/aioptim/commit/50a99b4))
+- **core:** show no token saving for sessions without recorded tokens ([9a16b67](https://github.com/tinesoft/aioptim/commit/9a16b67))
+- **core:** replace secrets before a text is cut or split ([1a0b289](https://github.com/tinesoft/aioptim/commit/1a0b289))
+- **core:** mark a fix as global by the file it really changes ([41f46f2](https://github.com/tinesoft/aioptim/commit/41f46f2))
+- **core:** change the first line of a file with a byte order mark ([47182a7](https://github.com/tinesoft/aioptim/commit/47182a7))
+- **core:** keep a session's numbers when its file can't be read any more ([8fa4523](https://github.com/tinesoft/aioptim/commit/8fa4523))
+- **core:** give no verdict on a fix when nothing was there before it ([d169524](https://github.com/tinesoft/aioptim/commit/d169524))
+- **core:** count each token and each second once in a total ([92c4545](https://github.com/tinesoft/aioptim/commit/92c4545))
+- **core:** take the whole cost of a new line off the saving ([ce03246](https://github.com/tinesoft/aioptim/commit/ce03246))
+- **core:** show an unknown saving as unknown, not as 0 tokens ([129ac1b](https://github.com/tinesoft/aioptim/commit/129ac1b))
+- **core:** ask for a line about a folder that says what it is for ([2bc7c87](https://github.com/tinesoft/aioptim/commit/2bc7c87))
+- **core:** show a Windows project once, however a harness writes its path ([9fbdc8f](https://github.com/tinesoft/aioptim/commit/9fbdc8f))
+- **rules:** drop the wrong findings seen on real sessions ([f93d4a4](https://github.com/tinesoft/aioptim/commit/f93d4a4))
+- **rules:** understand subshells, substitutions and sleeps in a line ([3414832](https://github.com/tinesoft/aioptim/commit/3414832))
+- **rules:** name a slow line after its command, not after dirname ([635ed24](https://github.com/tinesoft/aioptim/commit/635ed24))
+- **rules:** advise a smaller request for a tool that isn't a command ([71316ad](https://github.com/tinesoft/aioptim/commit/71316ad))
+
+### 🔥 Performance
+
+- **core:** find a subagent's repeated reads without comparing all reads ([0a1fac8](https://github.com/tinesoft/aioptim/commit/0a1fac8))
+
+### ❤️ Thank You
+
+- Tine Kondo @tinesoft

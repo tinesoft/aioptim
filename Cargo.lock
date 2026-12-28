@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "aioptim"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aioptim-core",
  "arboard",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "aioptim-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aho-corasick",
  "blake3",

@@ -1,6 +1,6 @@
 {
   "name": "@aioptim/cli",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "🚀 Make your AI coding agents faster ⚡ and cheaper 💰. aioptim finds wasted tokens 🔥, slow work ⏳ and detours 🧭 in your past sessions, then helps you fix them 🛠️. Supports multiple harnesses 🧩",
   "license": "MIT",
   "repository": {
