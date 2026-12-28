@@ -302,6 +302,13 @@ jobs:
     needs: [version, upload]
     if: needs.version.outputs.released == 'true'
     runs-on: ubuntu-latest
+    # Only main can use it, and crates.io and npm trust this workflow only from there
+    # (tools/scripts/trusted-publishing.mjs).
+    environment: release
+    permissions:
+      contents: read
+      # Trusted publishing (OIDC): no crates.io token is stored.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -326,6 +333,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # A token that lasts for this job only.
+      - name: Sign in to crates.io
+        id: crates-io
+        uses: rust-lang/crates-io-auth-action@v1
+
       # Publishes the crates in dependency order via @monodon/rust
       # (nx-release-publish targets depend on ^nx-release-publish): aioptim-core first, then
       # aioptim, which depends on it. Runs the target on the crates only: `nx release publish`
@@ -333,7 +345,7 @@ jobs:
       # and its --projects cannot split the fixed release group.
       - name: Publish to crates.io
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
         run: pnpm nx run-many -t nx-release-publish --projects='crates/*'
 
   # ── 6. Publish npm packages (1 launcher + 5 per-platform packages) ───────────
@@ -344,9 +356,10 @@ jobs:
     needs: [version, upload]
     if: needs.version.outputs.released == 'true'
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
-      # npm provenance, and trusted publishing (OIDC) once npm has it set up.
+      # Trusted publishing (OIDC), with provenance: no npm token is stored.
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -368,10 +381,9 @@ jobs:
       # Templates each of the 5 platform packages' package.json, copies its
       # binary in from the downloaded archives, npm publishes each, then syncs the
       # `@aioptim/cli` launcher package to the same version and publishes it. See tools/scripts/npm-publish.mjs.
-      # npm uses trusted publishing (OIDC) when it is set up for the package. NPM_TOKEN is only for the
-      # first publish, before the packages exist: delete the secret once trusted publishing is on.
+      # npm trusts this workflow for packages that exist. The first version of a new one is published by
+      # hand: see CONTRIBUTING.md, "Release process".
       - name: Publish npm packages
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: node tools/scripts/npm-publish.mjs

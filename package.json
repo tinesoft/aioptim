@@ -22,7 +22,8 @@
     "release": "nx release",
     "release:dry": "tools/scripts/check-release.sh --dry-run",
     "smoke:npm": "node tools/scripts/npm-smoke.mjs",
-    "release:promote": "node tools/scripts/release-promote.mjs"
+    "release:promote": "node tools/scripts/release-promote.mjs",
+    "release:trust": "node tools/scripts/trusted-publishing.mjs --branch main"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.0.2",

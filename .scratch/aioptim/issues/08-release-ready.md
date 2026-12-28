@@ -54,3 +54,8 @@ Later releases: `pnpm release:promote`.
   hold up 1.0.0: the README says what is not checked.
 - On 2026-12-26 both secrets were set, Actions could create pull requests, the npm organization existed and
   `main` had been created: steps 1 to 3 are done. Step 6 is next, once `main` is at `develop`.
+- On 2026-12-28, 1.0.0 was released to GitHub, crates.io and npm. Step 7 is now `pnpm release:trust`
+  (`tools/scripts/trusted-publishing.mjs`), for crates.io as well as npm: no token is stored, so the
+  `publish-update` token is not needed. It is written and tested against fakes, and not yet run for real. Left
+  for the maintainer: run it once the new `release.yml` is on `develop` and before the next release, revoke the
+  old tokens, then run it with `--lock` after that release.

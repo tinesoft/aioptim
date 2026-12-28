@@ -327,3 +327,23 @@ opened to rebase-merge.
 
 The very first release (1.0.0) only runs by hand: **Actions → Release → Run workflow** with
 `first_release` ticked. See `tools/scripts/check-release.sh`.
+
+### Trusted publishing
+
+No publish token is stored: npm and crates.io trust `release.yml` itself, in the GitHub environment
+`release`, which only `main` can use.
+
+```sh
+pnpm release:trust --dry-run    # show what is set up and what is missing
+pnpm release:trust              # set it up, check it, then delete the old token secrets
+pnpm release:trust --lock       # after a release that used it: make the packages refuse tokens
+```
+
+It needs `gh` as an admin of the repo, `npm login` with two-factor authentication, and a crates.io
+token with the scope `trusted-publishing`, which it asks for and doesn't store.
+
+A new crate or platform package can't be trusted before it exists: publish its first version by hand
+before the release that ships it, then run `pnpm release:trust` again.
+
+`tools/scripts/trusted-publishing.mjs` knows nothing about aioptim: copy the file to use it in
+another repo (`--help` lists its options).
